@@ -123,6 +123,9 @@ def new_mission(config, mode, *, timeout_while_braking=True, grid_deadlines=True
         guarded=mode == "guarded",
         timeout_while_braking=timeout_while_braking,
         grid_deadlines=grid_deadlines,
+        controller_clock=time_grid(config["duration_s"], config["navigation"]["dt_s"])
+        if grid_deadlines
+        else None,
     )
 
 

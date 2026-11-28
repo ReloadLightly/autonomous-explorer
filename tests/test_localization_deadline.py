@@ -201,11 +201,12 @@ def test_third_accepted_correction_against_off_origin_deadline(
     } in events
 
 
+@pytest.mark.parametrize("duration", [160, 80.05])
 @pytest.mark.parametrize("timeout_s, ticks", [(14.0, 280), (0.15, 3)])
-def test_all_grid_aligned_deadlines_match_the_simulation_clock(timeout_s, ticks):
+def test_all_grid_aligned_deadlines_match_the_simulation_clock(duration, timeout_s, ticks):
     step = 0.05
-    times = time_grid(160, step)
-    deadlines = [localization_deadline(time, timeout_s, step) for time in times[:-ticks]]
+    times = time_grid(duration, step)
+    deadlines = [localization_deadline(time, timeout_s, step, times) for time in times[:-ticks]]
     np.testing.assert_array_equal(deadlines, times[ticks:])
 
 
