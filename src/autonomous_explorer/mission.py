@@ -1,6 +1,7 @@
 """Belief-driven viewpoint selection, replanning, and localization-health supervision."""
 
 from dataclasses import dataclass
+from fractions import Fraction
 
 import numpy as np
 
@@ -17,6 +18,17 @@ class Belief:
     landmarks: np.ndarray
     landmark_covariances: np.ndarray
     last_correction_s: float
+
+
+def localization_deadline(start_s, timeout_s, step_s):
+    """Add whole ticks on the controller clock, or elapsed seconds for an off-grid start/timeout."""
+    if step_s is not None:
+        start_tick = round(start_s / step_s)
+        # The configured duration and step are decimal seconds (e.g. 0.15 s is three 0.05 s ticks).
+        timeout_ticks = Fraction(str(timeout_s)) / Fraction(str(step_s))
+        if start_tick * step_s == start_s and timeout_ticks.denominator == 1:
+            return (start_tick + timeout_ticks.numerator) * step_s
+    return start_s + timeout_s
 
 
 def connect_plan(world, start, goal, resolution):
@@ -47,7 +59,15 @@ class Mission:
     """Contains no true rover state, landmark coordinates, or outage schedule."""
 
     def __init__(
-        self, navigation, policy, sensors, home, guarded=True, *, timeout_while_braking=True
+        self,
+        navigation,
+        policy,
+        sensors,
+        home,
+        guarded=True,
+        *,
+        timeout_while_braking=True,
+        grid_deadlines=True,
     ):
         self.nav, self.policy, self.sensor = navigation, policy, sensors
         self.world = World.from_config(navigation["world"])
@@ -74,6 +94,7 @@ class Mission:
         self.events, self.decisions = [], []
         # Schemas 1 and 2 checked the same intervention clock only in waiting.
         self.timeout_states = {"braking", "waiting"} if timeout_while_braking else {"waiting"}
+        self.deadline_step_s = navigation["dt_s"] if grid_deadlines else None
         self.localization_deadline_s, self.good_observations = None, 0
         self.abort_reason = None
         self.goals_completed, self.plan_count = 0, 0
@@ -189,7 +210,9 @@ class Mission:
         bad = self.health(belief, time) if self.guarded else None
         if self.state in {"exploring", "returning"} and (bad or pose_jump_m > p["replan_jump_m"]):
             self.resume_state = self.state
-            self.localization_deadline_s = float(time) + p["localization_timeout_s"]
+            self.localization_deadline_s = localization_deadline(
+                float(time), p["localization_timeout_s"], self.deadline_step_s
+            )
             self.good_observations = 0
             self.path = np.empty((0, 2))
             self.transition(time, "braking", bad or "pose_correction")

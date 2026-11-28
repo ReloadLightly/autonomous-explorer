@@ -26,6 +26,7 @@ from .slam_evidence import (
 )
 
 MODES = ("unguarded", "guarded")
+SCHEMA_VERSION = 4
 
 
 def resolve_config(path):
@@ -111,7 +112,7 @@ def belief_from_filter(estimator, last_correction):
     )
 
 
-def new_mission(config, mode, *, timeout_while_braking=True):
+def new_mission(config, mode, *, timeout_while_braking=True, grid_deadlines=True):
     if mode not in MODES:
         raise ValueError(f"Unknown mission mode: {mode}")
     return Mission(
@@ -121,6 +122,7 @@ def new_mission(config, mode, *, timeout_while_braking=True):
         config["initial_state"][:2],
         guarded=mode == "guarded",
         timeout_while_braking=timeout_while_braking,
+        grid_deadlines=grid_deadlines,
     )
 
 
@@ -259,12 +261,14 @@ def simulate_exploration(config, times, inputs, scenario, mode):
     return log, status, mission.events, mission.decisions
 
 
-def replay_exploration(log, config, mode, *, schema_version=3):
+def replay_exploration(log, config, mode, *, schema_version=SCHEMA_VERSION):
     """Reconstruct SLAM and mission solely from saved packets and applied commands."""
-    if schema_version not in (1, 2, 3):
+    if schema_version not in (1, 2, 3, SCHEMA_VERSION):
         raise ValueError(f"Unknown exploration schema version: {schema_version}")
     estimator = new_estimator(config, config["initial_state"], "slam")
-    mission = new_mission(config, mode, timeout_while_braking=schema_version >= 3)
+    mission = new_mission(
+        config, mode, timeout_while_braking=schema_version >= 3, grid_deadlines=schema_version >= 4
+    )
     last_correction = 0.0
     history = empty_history()
     actions, modes, goals, coverage, codes_history, nis_history, ages, jumps = (
@@ -418,8 +422,8 @@ def run_exploration(config_path, output):
     write_json(
         root / "manifest.json",
         {
-            "schema_version": 3,
-            "localization_deadline": "first tick at or after intervention plus timeout, in braking or waiting",
+            "schema_version": SCHEMA_VERSION,
+            "localization_deadline": "first braking or waiting tick at or after the deadline; grid-aligned intervals use tick addition",
             "invalid_speed_estimate": "abort in either mode with a finite neutral request",
             "localization_health": "age and recovery count use packets with updated or revisited landmarks",
             "milestone": 5,

@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 from autonomous_explorer import exploration_evidence as ex
-from autonomous_explorer.mission import Mission
+from autonomous_explorer.mission import STATES, Mission
+from autonomous_explorer.simulation import time_grid
 
 
 def moving_rover(times):
@@ -60,6 +61,23 @@ def test_live_braking_deadline_ends_with_motion_and_replays():
     assert log["states"][-1, 2] == pytest.approx(0.13)
     assert (log["states"][-1, 0] - log["states"][-2, 0]) > 0
     check_replay(config, "guarded", log, events, decisions)
+
+
+def test_off_origin_abort_replays_under_the_recorded_deadline_rule():
+    times = time_grid(160, 0.05)[368:650]
+    config, scenario, inputs = moving_rover(times)
+    config["navigation"]["actuator_limits"][0] = 0.005
+    scenario["landmark_outage_s"] = [0, 160]
+    log, status, events, decisions = ex.simulate_exploration(
+        config, times, inputs, scenario, "guarded"
+    )
+    assert status["mission_status"] == "localization_timeout"
+    assert log["times"][-1] == times[648 - 368]
+    check_replay(config, "guarded", log, events, decisions)
+    # The same command/observation history ends one tick before schema 3's rounded deadline.
+    archived, old_events, _ = ex.replay_exploration(log, config, "guarded", schema_version=3)
+    assert archived["mission_states"][-1] == STATES["braking"]
+    assert not any(event.get("to") == "aborted" for event in old_events)
 
 
 @pytest.mark.parametrize("mode", ["guarded", "unguarded"])

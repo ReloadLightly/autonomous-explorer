@@ -11,7 +11,7 @@ from autonomous_explorer.exploration_evidence import (
     observe_and_command,
     resolve_config,
 )
-from autonomous_explorer.mission import Belief
+from autonomous_explorer.mission import Belief, localization_deadline
 from autonomous_explorer.sensors import Observation
 from autonomous_explorer.simulation import time_grid
 from autonomous_explorer.slam_evidence import correct_estimator, new_estimator
@@ -199,3 +199,26 @@ def test_third_accepted_correction_against_off_origin_deadline(
         "to": expected_state,
         "reason": expected_reason,
     } in events
+
+
+@pytest.mark.parametrize("timeout_s, ticks", [(14.0, 280), (0.15, 3)])
+def test_all_grid_aligned_deadlines_match_the_simulation_clock(timeout_s, ticks):
+    step = 0.05
+    times = time_grid(160, step)
+    deadlines = [localization_deadline(time, timeout_s, step) for time in times[:-ticks]]
+    np.testing.assert_array_equal(deadlines, times[ticks:])
+
+
+@pytest.mark.parametrize("start_offset, timeout_s", [(0.0, 14.0), (0.003, 14.0), (0.0, 14.007)])
+def test_irregular_ticks_do_not_expire_a_genuinely_early_sample(start_offset, timeout_s):
+    times = time_grid(160, 0.05)
+    start = times[368] + start_offset
+    deadline = times[648] if start_offset == 0 and timeout_s == 14.0 else start + timeout_s
+    mission, belief = guarded_mission(), moving_belief()
+    mission.policy["localization_timeout_s"] = timeout_s
+    mission.command(belief, start, False)
+    mission.command(belief, np.nextafter(deadline, -np.inf), False)
+    assert mission.state == "braking"
+    # Skip the deadline itself. The first later call must expire immediately.
+    mission.command(belief, deadline + 0.017, False)
+    assert mission.abort_reason == "localization_timeout"
