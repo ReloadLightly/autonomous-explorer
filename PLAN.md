@@ -1,6 +1,6 @@
 # Project continuation and delivery
 
-This document records the published project state. The localization recovery repair below includes an independent rerun of the 18 exploration cases. Read the linked evidence and current code before continuing.
+This document records the published project state. Each localization repair below includes a fresh run of the 18 exploration cases. Read the linked evidence and current code before continuing.
 
 ## Published milestone status
 
@@ -23,7 +23,7 @@ The current mission selects among supplied candidate observation viewpoints and 
 
 ## Cumulative visual gallery
 
-The [complete visual gallery](GALLERY.md) now collects all 41 figures and seven animations, including SVG versions and 21 retained animation review frames. The README links to it prominently and displays all seven animations across the current milestone and visual history. Append future milestones while preserving earlier gallery sections and previews.
+The [complete visual gallery](GALLERY.md) now collects all 42 figures and seven animations, including SVG versions and 21 retained animation review frames. The README links to it prominently and displays all seven animations across the current milestone and visual history. Append future milestones while preserving earlier gallery sections and previews.
 
 The gallery navigation update was checked on 2026-10-25: all links and section anchors resolve, all 89 referenced media assets are tracked and reachable, and all 52 media files from the earlier navigation-era commit remain unchanged. The five existing curated-gallery/provenance checks passed. This documentation check did not rerun simulation campaigns. At that audit, milestone 06 was the planned next step.
 
@@ -33,9 +33,15 @@ The [2026-10-26 progress audit](docs/progress-audit.md) adds a README record of 
 
 The stopped-rover regression failed on `14c3be1` when the third new landmark restored exploration at 2.60 s. Discovery now contributes to coverage while the correction clock keeps aging. In the same packet sequence the rover resumes at 3.80 s, on its third accepted reobservation packet. The 18-case rerun reproduced all terminal outcomes, timed transitions and coverage histories. Four correction-age samples changed in the unguarded temporary outage for seed 41. Both evidence schemas verify under the health rule used to produce each archive. [Diagnostic and trace](docs/exploration.md#discovery-during-a-localization-stop) · [Rerun and comparison](results/exploration-recovery/comparison.md)
 
+## Localization deadline repair
+
+A single intervention deadline governs braking and waiting. The held-speed regression now aborts at 17.00 s. A third accepted correction at 16.95 s resumes the saved mission state, while the same correction at 17.00 s meets the deadline and aborts. Both supervisor modes explicitly abort on a nonfinite speed estimate and return a finite neutral request. A live limited-braking run ended at the timeout with +0.130 m/s estimated and actual stored speed. All 18 standard missions matched PR #1 on terminal outcomes, transitions and coverage. [Diagnostic and measured trace](docs/exploration.md#deadline-during-braking-and-waiting) · [Rerun and comparison](results/exploration-deadline/comparison.md)
+
+The simulator-clock regression exposed a one-tick delay at the reviewed PR head `c024291`. Following intervention at tick 368, the rover now aborts at tick 648 while braking or while waiting for its third accepted correction. A third correction one sensor period earlier still restores exploration. All 18 standard missions match the reviewed head on terminal reasons, transitions and coverage. [Clock-boundary evidence](docs/exploration.md#deadline-on-the-simulator-clock) · [Comparison](results/exploration-deadline/grid-clock/comparison.md)
+
 ## Next implementation step
 
-Repair braking/timeout handling in the exploration supervisor. Reproduce what happens when the rover stays in `braking` through the localization timeout, then verify the timeout decision and stopping behavior.
+Repair the terminal ground-speed audit. Distinguish the plant’s stored speed from translational motion under the model’s forward-speed disturbance. Base the audit on recorded motion and state which time interval it supports.
 
 ## Planned milestone 06
 

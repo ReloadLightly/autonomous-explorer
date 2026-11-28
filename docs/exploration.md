@@ -69,7 +69,8 @@ stateDiagram-v2
     returning --> complete: estimated home tolerance and low speed
     exploring --> braking: stale landmarks, uncertainty, or pose correction
     returning --> braking: stale landmarks, uncertainty, or pose correction
-    braking --> waiting: estimated speed low
+    braking --> waiting: estimated speed low before deadline
+    braking --> aborted: localization timeout
     waiting --> exploring: fresh recovery evidence, previous mode exploring
     waiting --> returning: fresh recovery evidence, previous mode returning
     waiting --> aborted: localization timeout
@@ -79,7 +80,7 @@ stateDiagram-v2
 
 Health supervision declares stale localization when time since the last mapped-landmark correction exceeds 2 s, or uncertain position when the largest position standard deviation exceeds 0.8 m. It also identifies a nonfinite belief. These are heuristic conditions, not detectors with proven coverage of arbitrary estimation failures. The normal and comparison policies both brake/replan after large pose corrections; the comparison disables the age/covariance supervision.
 
-On intervention, the mission saves its previous exploration/return mode, discards the path, and brakes. Once estimated speed is low, it waits. While waiting, each packet with at least one accepted update or revisit counts once under good health. Discovery-only, empty, rejected-only, skipped-only and speed-only packets contribute zero. An unhealthy tick resets the count. The supervisor resumes the saved mission state when the count reaches three and estimated speed is low. A 14 s timeout from the intervention produces `localization_timeout`. There is no timeout-based assumption that observations have recovered.
+On intervention, the mission saves its previous exploration/return mode, discards the path, and brakes. Once estimated speed is low, it waits. While waiting, each packet with at least one accepted update or revisit counts once under good health. Discovery-only, empty, rejected-only, skipped-only and speed-only packets contribute zero. An unhealthy tick resets the count. The supervisor resumes the saved mission state when the count reaches three and estimated speed is low. The original intervention sets one deadline 14 s ahead. In both braking and waiting, the first controller tick at or after that deadline produces `localization_timeout` before the supervisor can enter waiting or resume the mission.
 
 In the released runs, intervention occurs at 15.85 s, and persistent loss terminates at 29.85 s. Temporary loss allows recovery after the sensor resumes and sufficient packets arrive, followed by replanning and return. Every transition and reason remains in JSON metadata.
 
@@ -92,6 +93,44 @@ The regression supplies packets at the sensor boundary of a guarded simulation. 
 At 2.80 s a mixed packet initializes a fourth landmark and corrects two mapped landmarks, earning one recovery observation. The intervening rejected, speed-only and empty packets add none. The update at 3.60 s brings the count to two. The accepted revisit at 3.80 s brings it to three and restores `exploring`. All four accepted feature corrections have zero innovation. Replay reproduces the live estimates, commands, decisions and transitions using the recorded packets and applied controls. [Measured trace](data/localization-recovery-trace.csv) · [Regression test](../tests/test_localization_recovery.py) · [Figure renderer](../scripts/plot_localization_recovery.py)
 
 The same 18 published missions were rerun with the original seeds and settings. All 58 timed transitions and their reasons, all terminal outcomes and all coverage histories match. The only changed array is `landmark_age_s` in the unguarded temporary outage for seed 41. At 30.80–30.95 s the clock reads 5.40–5.55 s after a first sighting. The archive reads 0.00–0.15 s. Both clocks reset at the next accepted correction at 31.00 s. [Per-run comparison](../results/exploration-recovery/comparison.md)
+
+## Deadline during braking and waiting
+
+![Before and after deadline traces at 17.00 s, and a closer view of braking and accepted corrections around tick 648 at 32.40 s](figures/localization-deadline.png)
+
+The regression calls the actual supervisor at 20 Hz with a stale belief at 3.00 s. Its deadline is 17.00 s. The speed in the figure is an injected **estimate**. The CSV records each command request, including terminal-state probes. Those calls contain no plant motion. [Before/after trace](data/localization-deadline-trace.csv) · [Figure renderer](../scripts/plot_localization_deadline.py) · [Supervisor tests](../tests/test_localization_deadline.py)
+
+| Input at the decision boundary | PR #1 | Deadline repair |
+| --- | --- | --- |
+| Estimated speed held at +0.20 m/s | Still braking at 18.00 s | Aborts from braking at 17.00 s |
+| First low-speed estimate at 17.00 s | Enters waiting at 17.00 s, aborts at 17.05 s | Aborts directly from braking at 17.00 s |
+| Low-speed estimate at 4.00 s, then continues waiting | Aborts at 17.00 s | Aborts at 17.00 s |
+| Third accepted recovery packet at 16.95 s while stopped and healthy | Resumes returning at 16.95 s | Resumes returning at 16.95 s |
+| Same third packet at 17.00 s | Aborts at 17.00 s | Aborts at 17.00 s |
+
+If the controller samples at 16.95 and 17.05 s with no intervening tick, the repaired mission aborts at 17.05 s. Every timeout in these cases records `localization_timeout`.
+
+### Deadline on the simulator clock
+
+The right side of the figure uses the production 20 Hz clock with a 160 s horizon. Intervention begins at tick 368 (nominally 18.40 s). Fourteen seconds spans 280 ticks, so the deadline falls on tick 648. At `c024291`, adding binary floating-point seconds produced `32.400000000000006`, one representable value above the clock’s timestamp of `32.4`.
+
+| Probe on the same clock | Reviewed PR head (`c024291`) | Repaired supervisor |
+| --- | --- | --- |
+| Estimated speed held at +0.20 m/s | Still braking at 648, aborted at 649 | Aborted at 648 |
+| Stopped, mapped-landmark corrections at 640, 644, 648 | Resumed exploring at 648 | Aborted for `localization_timeout` at 648 |
+| Stopped, corrections at 636, 640, 644 | Resumed exploring at 644 | Resumed exploring at 644 (32.20 s) |
+
+The paired traces use the same speed estimates, packet times and accepted SLAM corrections. They record supervisor decisions. [Tick-by-tick evidence](data/localization-deadline-grid-trace.csv)
+
+For a grid-aligned intervention and a timeout spanning a whole number of ticks, the supervisor adds the tick counts and reads the timestamp from the configured clock. For an off-grid intervention or fractional-tick timeout, it uses elapsed seconds. In both cases, each arriving tick is compared directly with the stored deadline. Even the representable instant immediately before it remains early. If a controller tick is skipped, the next call at or after the deadline aborts. The 14 s deadlines match the production clock for all 2,921 possible starts whose deadline lies within 160 s. [Clock and irregular-tick tests](../tests/test_localization_deadline.py)
+
+**Motion at abort.** A separate live simulation starts at 3.00 s with zero noise, an initial speed of +0.20 m/s, no landmark packets and a deliberately limited acceleration of 0.005 m/s². It records 280 applied intervals and 281 states through 17.00 s. At the abort, both the estimate and the plant’s stored speed are +0.130 m/s. The rover advanced during the last interval. The simulator ends on the terminal decision, so this run supplies no later stop time, stopping distance or applied braking interval. The supervisor uses only the belief. Replay reconstructs the timed abort and requests from observations and applied commands. [Live simulation and replay tests](../tests/test_deadline_simulation.py)
+
+**Invalid speed.** A second live probe supplies a nonfinite speed reading at 0.05 s. On PR #1, a NaN posterior speed sent a NaN acceleration into integration and produced `nonfinite_plant`. An infinite posterior speed produced an infinite request that clipping converted to a full negative or positive acceleration. With the repair, a NaN, +∞ or −∞ speed estimate aborts either mode with `nonfinite_speed_estimate`. Both return a finite neutral request (zero acceleration and zero yaw rate), since the speed sign is unavailable. The rover never qualifies as stopped. If the speed fault coincides with the deadline, the abort records both the timeout reason and the estimator fault.
+
+The fault probe records one applied interval, ending with actual stored speed +0.175 m/s. The terminal neutral request never reaches the integrator. Its value says nothing about subsequent motion. Unguarded missions still omit age and covariance intervention when the estimate is usable. For replay, a speed-presence mask distinguishes a delivered NaN from an absent reading. Metrics whose estimates are unavailable are saved as JSON `null`.
+
+All 18 standard runs matched PR #1 on all 58 timed transitions, terminal reasons and every coverage mask. All 10 braking episodes reached waiting within 1.05 s, well inside the 14 s limit. All 42 manifest-listed files matched byte for byte. [Per-case comparison and rerun evidence](../results/exploration-deadline/comparison.md)
 
 ## Mission decisions versus physical outcomes
 
@@ -109,7 +148,7 @@ The interval clearance audit uses actual saved states and the original enclosing
 
 `explorer explore-reproduce` saves a fresh result set and gallery. `explore-simulate` omits rendering. `explore-render` verifies the saved evidence, replays the estimation/decision equations, and renders without a new plant or sensor run. `explore-verify` checks hashes, summary, metrics, actual clearance, SLAM posterior histories, goal scores, paths, transitions, requested controls, and controller-state provenance.
 
-The original [schema 1 archive](../results/exploration/) replays with its original health rule, which counts a first sighting. The [repair campaign](../results/exploration-recovery/campaign/) uses schema 2, which refreshes health only on an accepted correction. The verifier selects the rule from the manifest.
+The original [schema 1 archive](../results/exploration/) replays with its original health rule, which counts a first sighting. The [repair campaign](../results/exploration-recovery/campaign/) uses schema 2, which refreshes health only on an accepted correction. Both archives replay their original waiting-only deadline check. The [schema 3 campaign](../results/exploration-deadline/campaign/) applies the deadline in both braking and waiting. The [schema 4 campaign](../results/exploration-deadline/grid-clock/campaign/) uses the configured grid for aligned deadlines. Schemas 1–3 retain their original floating-point deadline arithmetic in replay. [Comparison with the reviewed PR head](../results/exploration-deadline/grid-clock/comparison.md)
 
 Each run contains N actual/estimated/controller states and N−1 commands and disturbances. Full joint snapshots follow the SLAM evidence convention. Additional arrays record supervisor state codes, selected goal IDs, monotone coverage masks, cell coordinates, landmark health age, and pose-correction size. Metadata stores the terminal reason, horizon, goal/plan counts, transition events, path coordinates, and every candidate utility. Logs end at actual terminal decisions; shorter animation panels hold their last recorded sample with an explicit annotation.
 
