@@ -96,7 +96,7 @@ The same 18 published missions were rerun with the original seeds and settings. 
 
 ## Deadline during braking and waiting
 
-![Held estimated speed and before/after supervisor state on the same timeline, with the abort at 17.00 s](figures/localization-deadline.png)
+![Before and after deadline traces at 17.00 s, and a closer view of braking and accepted corrections around tick 648 at 32.40 s](figures/localization-deadline.png)
 
 The regression calls the actual supervisor at 20 Hz with a stale belief at 3.00 s. Its deadline is 17.00 s. The speed in the figure is an injected **estimate**. The CSV records each command request, including terminal-state probes. Those calls contain no plant motion. [Before/after trace](data/localization-deadline-trace.csv) · [Figure renderer](../scripts/plot_localization_deadline.py) · [Supervisor tests](../tests/test_localization_deadline.py)
 
@@ -109,6 +109,20 @@ The regression calls the actual supervisor at 20 Hz with a stale belief at 3.00 
 | Same third packet at 17.00 s | Aborts at 17.00 s | Aborts at 17.00 s |
 
 If the controller samples at 16.95 and 17.05 s with no intervening tick, the repaired mission aborts at 17.05 s. Every timeout in these cases records `localization_timeout`.
+
+### Deadline on the simulator clock
+
+The right side of the figure uses the production 20 Hz clock with a 160 s horizon. Intervention begins at tick 368 (nominally 18.40 s). Fourteen seconds spans 280 ticks, so the deadline falls on tick 648. At `c024291`, adding binary floating-point seconds produced `32.400000000000006`, one representable value above the clock’s timestamp of `32.4`.
+
+| Probe on the same clock | Reviewed PR head (`c024291`) | Repaired supervisor |
+| --- | --- | --- |
+| Estimated speed held at +0.20 m/s | Still braking at 648, aborted at 649 | Aborted at 648 |
+| Stopped, mapped-landmark corrections at 640, 644, 648 | Resumed exploring at 648 | Aborted for `localization_timeout` at 648 |
+| Stopped, corrections at 636, 640, 644 | Resumed exploring at 644 | Resumed exploring at 644 (32.20 s) |
+
+The paired traces use the same speed estimates, packet times and accepted SLAM corrections. They record supervisor decisions. [Tick-by-tick evidence](data/localization-deadline-grid-trace.csv)
+
+For a grid-aligned intervention and a timeout spanning a whole number of ticks, the supervisor adds the tick counts and reads the timestamp from the configured clock. For an off-grid intervention or fractional-tick timeout, it uses elapsed seconds. In both cases, each arriving tick is compared directly with the stored deadline. Even the representable instant immediately before it remains early. If a controller tick is skipped, the next call at or after the deadline aborts. The 14 s deadlines match the production clock for all 2,921 possible starts whose deadline lies within 160 s. [Clock and irregular-tick tests](../tests/test_localization_deadline.py)
 
 **Motion at abort.** A separate live simulation starts at 3.00 s with zero noise, an initial speed of +0.20 m/s, no landmark packets and a deliberately limited acceleration of 0.005 m/s². It records 280 applied intervals and 281 states through 17.00 s. At the abort, both the estimate and the plant’s stored speed are +0.130 m/s. The rover advanced during the last interval. The simulator ends on the terminal decision, so this run supplies no later stop time, stopping distance or applied braking interval. The supervisor uses only the belief. Replay reconstructs the timed abort and requests from observations and applied commands. [Live simulation and replay tests](../tests/test_deadline_simulation.py)
 
@@ -134,7 +148,7 @@ The interval clearance audit uses actual saved states and the original enclosing
 
 `explorer explore-reproduce` saves a fresh result set and gallery. `explore-simulate` omits rendering. `explore-render` verifies the saved evidence, replays the estimation/decision equations, and renders without a new plant or sensor run. `explore-verify` checks hashes, summary, metrics, actual clearance, SLAM posterior histories, goal scores, paths, transitions, requested controls, and controller-state provenance.
 
-The original [schema 1 archive](../results/exploration/) replays with its original health rule, which counts a first sighting. The [repair campaign](../results/exploration-recovery/campaign/) uses schema 2, which refreshes health only on an accepted correction. Both archives replay their original waiting-only deadline check. The [schema 3 campaign](../results/exploration-deadline/campaign/) applies the deadline in both braking and waiting. The verifier selects the rules from the manifest.
+The original [schema 1 archive](../results/exploration/) replays with its original health rule, which counts a first sighting. The [repair campaign](../results/exploration-recovery/campaign/) uses schema 2, which refreshes health only on an accepted correction. Both archives replay their original waiting-only deadline check. The [schema 3 campaign](../results/exploration-deadline/campaign/) applies the deadline in both braking and waiting. The [schema 4 campaign](../results/exploration-deadline/grid-clock/campaign/) uses the configured grid for aligned deadlines. Schemas 1–3 retain their original floating-point deadline arithmetic in replay. [Comparison with the reviewed PR head](../results/exploration-deadline/grid-clock/comparison.md)
 
 Each run contains N actual/estimated/controller states and N−1 commands and disturbances. Full joint snapshots follow the SLAM evidence convention. Additional arrays record supervisor state codes, selected goal IDs, monotone coverage masks, cell coordinates, landmark health age, and pose-correction size. Metadata stores the terminal reason, horizon, goal/plan counts, transition events, path coordinates, and every candidate utility. Logs end at actual terminal decisions; shorter animation panels hold their last recorded sample with an explicit annotation.
 

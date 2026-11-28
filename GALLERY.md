@@ -268,9 +268,9 @@ All empirical figures and replay frames use saved data. Amber is the baseline wi
 
 **07 · Landmark discovery and localization recovery.** The stopped rover enters `waiting` at 2.05 s. The reviewed supervisor resumes on the third first sighting at 2.60 s. The repaired supervisor resumes at 3.80 s, on the third packet that corrects a mapped landmark. The mixed packet at 2.80 s corrects two landmarks and counts once toward recovery. [Regression trace](docs/data/localization-recovery-trace.csv) · [Renderer](scripts/plot_localization_recovery.py).
 
-![The speed estimate stays at 0.20 m/s. At the 17.00 s deadline the repaired supervisor aborts, while the previous supervisor keeps braking.](docs/figures/localization-deadline.png)
+![Supervisor timelines show a 17.00 s abort during braking and the competing brake, recover and abort outcomes at tick 648, the 32.40 s deadline.](docs/figures/localization-deadline.png)
 
-**08 · Localization deadline during braking.** A stale belief starts braking at 3.00 s. With the speed estimate held at +0.20 m/s, the previous supervisor still reports `braking` at 18.00 s. The repaired supervisor records `localization_timeout` at 17.00 s. Its plotted state history ends at that tick. The CSV includes further terminal command probes through 18.00 s. [Recorded ticks](docs/data/localization-deadline-trace.csv) · [Renderer](scripts/plot_localization_deadline.py).
+**08 · Localization deadlines on the control grid.** With the speed estimate held at +0.20 m/s from 3.00 s, the supervisor aborts at 17.00 s. The second intervention starts at tick 368 (18.40 s). At tick 648 (32.40 s), the previous PR #2 revision brakes for one extra tick or resumes exploring if a stopped rover gets its third accepted correction. The repaired supervisor aborts on tick 648 in both cases. A third correction one landmark packet earlier, at tick 644, still restores exploration. [3.00 s trace](docs/data/localization-deadline-trace.csv) · [18.40 s trace](docs/data/localization-deadline-grid-trace.csv) · [Renderer](scripts/plot_localization_deadline.py).
 
 ### Animation review frames
 

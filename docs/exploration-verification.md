@@ -2,6 +2,12 @@
 
 Verified on 2026-10-25 using Python 3.13.5 and NumPy 2.5.4. The [manifest](../results/exploration/manifest.json) records runtime, configuration, source hashes, and numerical input/output hashes.
 
+## Localization deadline on the 20 Hz clock
+
+At the reviewed PR head `c024291`, two grid regressions failed. The moving rover aborted one tick late, and the stopped rover recovered on the deadline tick. The pre-deadline control passed. The final suite passed **141 tests**, including exhaustive arithmetic checks over the 160 s grid, fractional and off-grid intervals, a timestamp one representable value before the deadline, skipped ticks, and a live versus archived replay at tick 648. Ruff lint and formatting passed for `src`, `tests` and `scripts`. The documentation audit passed. All 969 samples in the paired diagnostic agree with the final implementation’s recorded outcomes for the repaired runs. [Figure and evidence](exploration.md#deadline-on-the-simulator-clock)
+
+The 18 standard missions reproduced all 42 files listed by the schema 3 manifest. All 72 replays across schemas 1–4 passed. [Comparison against c024291](../results/exploration-deadline/grid-clock/comparison.md)
+
 ## Localization deadline repair
 
 The pre-fix tests reproduced the braking deadline miss and traced nonfinite speed requests to the plant boundary in both supervisor modes. After the repair, all **130 tests** passed. Ruff lint and format checks passed on `src`, `tests` and `scripts`. Simulation and replay agreed on the abort from braking, and a saved fault run replayed the distinction between an absent speed reading and a delivered NaN. Both archives and the fresh campaign passed all 54 replays. All 42 standard evidence files listed in the new manifest matched PR #1 byte for byte. [Decision and motion traces](exploration.md#deadline-during-braking-and-waiting) · [Campaign comparison](../results/exploration-deadline/comparison.md)
