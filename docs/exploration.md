@@ -14,13 +14,13 @@ Landmark readings disappear on `[14,22) s` for a temporary outage and `[14,160) 
 
 ## Belief and observation evidence
 
-The existing EKF SLAM starts with its four-state rover prior and no map features. Its current rover mean/covariance, learned landmark means/marginals, and timestamp of the last accepted landmark packet form the mission belief. A speed reading alone does not refresh landmark health. An accepted first sighting or later correction does.
+The existing EKF SLAM starts with its four-state rover prior and no map features. Its current rover mean/covariance, learned landmark means/marginals, and timestamp of the last accepted correction against a mapped landmark form the mission belief. The health clock starts at 0 s, giving the initial prior the configured 2 s grace period. A first sighting augments the joint state with a landmark and its cross-covariances. It preserves the rover mean and its covariance block. Only an accepted SLAM update or revisit refreshes the clock. A zero innovation still qualifies because the filter applied the measurement update.
 
 Replay tests remove true landmark coordinates and outage schedules and replace actual states/disturbances with unrelated values. The reconstructed SLAM states, control requests, coverage history, goals, routes, and transition events remain identical. The supplied obstacle world remains available because routing and projected visibility explicitly depend on it.
 
 ## Coverage and goal utility
 
-A 1 m grid samples free points in the supplied static world. When a landmark packet is accepted, the mission projects a 3.5 m visibility footprint from its **estimated** position, rejecting sight lines blocked by supplied rectangles. Covered cells are accumulated monotonically. Frames without accepted landmark evidence add no coverage. This is a geometric observation opportunity proxy; it can be biased by pose error and cannot certify sensed occupancy or feature completeness.
+A 1 m grid samples free points in the supplied static world. When a packet initializes a landmark or corrects a mapped landmark, the mission projects a 3.5 m visibility footprint from its **estimated** position, rejecting sight lines blocked by supplied rectangles. Covered cells are accumulated monotonically. Frames without accepted landmark evidence add no coverage. This is a geometric observation opportunity proxy; it can be biased by pose error and cannot certify sensed occupancy or feature completeness.
 
 For every unvisited reachable candidate, the policy computes:
 
@@ -77,11 +77,21 @@ stateDiagram-v2
     returning --> aborted: no reachable goal
 ```
 
-Health supervision declares stale localization when accepted-landmark age exceeds 2 s, or uncertain position when the largest position standard deviation exceeds 0.8 m. It also identifies a nonfinite belief. These are heuristic conditions, not detectors with proven coverage of arbitrary estimation failures. The normal and comparison policies both brake/replan after large pose corrections; the comparison disables the age/covariance supervision.
+Health supervision declares stale localization when time since the last mapped-landmark correction exceeds 2 s, or uncertain position when the largest position standard deviation exceeds 0.8 m. It also identifies a nonfinite belief. These are heuristic conditions, not detectors with proven coverage of arbitrary estimation failures. The normal and comparison policies both brake/replan after large pose corrections; the comparison disables the age/covariance supervision.
 
-On intervention, the mission saves its previous exploration/return mode, discards the path, and brakes. Once estimated speed is low, it waits. Recovery requires three accepted fresh packets under good health and low estimated speed; a renewed unhealthy condition resets the count. Ordinary control ticks without packets do not count as recovery evidence. A 14 s timeout from the intervention produces `localization_timeout`. There is no timeout-based assumption that observations have recovered.
+On intervention, the mission saves its previous exploration/return mode, discards the path, and brakes. Once estimated speed is low, it waits. While waiting, each packet with at least one accepted update or revisit counts once under good health. Discovery-only, empty, rejected-only, skipped-only and speed-only packets contribute zero. An unhealthy tick resets the count. The supervisor resumes the saved mission state when the count reaches three and estimated speed is low. A 14 s timeout from the intervention produces `localization_timeout`. There is no timeout-based assumption that observations have recovered.
 
 In the released runs, intervention occurs at 15.85 s, and persistent loss terminates at 29.85 s. Temporary loss allows recovery after the sensor resumes and sufficient packets arrive, followed by replanning and return. Every transition and reason remains in JSON metadata.
+
+## Discovery during a localization stop
+
+![Packet timeline and supervisor state before and after requiring accepted reobservations](figures/localization-recovery.png)
+
+The regression supplies packets at the sensor boundary of a guarded simulation. At 2.05 s the stopped rover enters `waiting`. At 2.20, 2.40 and 2.60 s it initializes three distinct landmarks. The first adds 20 model coverage cells. At each initialization the four-state rover mean and its 4×4 covariance are identical before and after the packet. On the reviewed code (`14c3be1`), each packet reset the health clock and the third resumed exploration. With the repair, correction age reaches 2.60 s and the rover keeps waiting.
+
+At 2.80 s a mixed packet initializes a fourth landmark and corrects two mapped landmarks, earning one recovery observation. The intervening rejected, speed-only and empty packets add none. The update at 3.60 s brings the count to two. The accepted revisit at 3.80 s brings it to three and restores `exploring`. All four accepted feature corrections have zero innovation. Replay reproduces the live estimates, commands, decisions and transitions using the recorded packets and applied controls. [Measured trace](data/localization-recovery-trace.csv) · [Regression test](../tests/test_localization_recovery.py) · [Figure renderer](../scripts/plot_localization_recovery.py)
+
+The same 18 published missions were rerun with the original seeds and settings. All 58 timed transitions and their reasons, all terminal outcomes and all coverage histories match. The only changed array is `landmark_age_s` in the unguarded temporary outage for seed 41. At 30.80–30.95 s the clock reads 5.40–5.55 s after a first sighting. The archive reads 0.00–0.15 s. Both clocks reset at the next accepted correction at 31.00 s. [Per-run comparison](../results/exploration-recovery/comparison.md)
 
 ## Mission decisions versus physical outcomes
 
@@ -99,6 +109,8 @@ The interval clearance audit uses actual saved states and the original enclosing
 
 `explorer explore-reproduce` saves a fresh result set and gallery. `explore-simulate` omits rendering. `explore-render` verifies the saved evidence, replays the estimation/decision equations, and renders without a new plant or sensor run. `explore-verify` checks hashes, summary, metrics, actual clearance, SLAM posterior histories, goal scores, paths, transitions, requested controls, and controller-state provenance.
 
-Each run contains N actual/estimated/controller states and N−1 commands and disturbances. Full joint snapshots follow the SLAM evidence convention. Additional arrays record supervisor state codes, selected goal IDs, monotone coverage masks, cell coordinates, accepted-landmark age, and pose-correction size. Metadata stores the terminal reason, horizon, goal/plan counts, transition events, path coordinates, and every candidate utility. Logs end at actual terminal decisions; shorter animation panels hold their last recorded sample with an explicit annotation.
+The original [schema 1 archive](../results/exploration/) replays with its original health rule, which counts a first sighting. The [repair campaign](../results/exploration-recovery/campaign/) uses schema 2, which refreshes health only on an accepted correction. The verifier selects the rule from the manifest.
+
+Each run contains N actual/estimated/controller states and N−1 commands and disturbances. Full joint snapshots follow the SLAM evidence convention. Additional arrays record supervisor state codes, selected goal IDs, monotone coverage masks, cell coordinates, landmark health age, and pose-correction size. Metadata stores the terminal reason, horizon, goal/plan counts, transition events, path coordinates, and every candidate utility. Logs end at actual terminal decisions; shorter animation panels hold their last recorded sample with an explicit annotation.
 
 The previous four milestones' evidence is preserved. The next milestone requires an occupancy sensor/model and mapping representation so decisions can depend on newly learned obstacle/free-space evidence instead of the supplied world. Precise stationary final-pose regulation remains a separate task.

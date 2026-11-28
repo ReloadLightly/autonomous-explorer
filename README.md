@@ -3,15 +3,17 @@
 A wheeled-rover learning project accompanying *Principles of Robot Autonomy*. We are building toward navigation, localization, mapping, exploration, and a return home—one reproducible milestone at a time.
 
 <!-- Keep the cumulative gallery link and visual history when advancing milestones. Append new milestones to GALLERY.md without removing earlier figures. -->
-**[Complete visual gallery: all 40 figures and seven animations](GALLERY.md)**
+**[Complete visual gallery: all 41 figures and seven animations](GALLERY.md)**
 
 [Tracking](GALLERY.md#milestone-01-trajectory-tracking) · [Navigation](GALLERY.md#milestone-02-obstacle-aware-navigation) · [Localization](GALLERY.md#milestone-03-sensing-and-localization) · [SLAM](GALLERY.md#milestone-04-landmark-mapping-and-slam) · [Exploration](GALLERY.md#milestone-05-decision-making-and-exploration)
 
 ![An unsupervised mission continues through a sensor outage while a supervised mission waits and recovers](media/exploration/exploration_hero.gif)
 
-**Milestone 05 · Decision-Making and Viewpoint Exploration.** The rover now selects observation goals online, plans checked routes from its estimated position, builds its landmark map with SLAM, and decides when to return home. A localization-health supervisor brakes, waits for fresh observations, and replans after recovery. Persistent observation loss produces an explicit abort.
+**Milestone 05 · Decision-Making and Viewpoint Exploration.** The rover now selects observation goals online, plans checked routes from its estimated position, builds its landmark map with SLAM, and decides when to return home. A localization-health supervisor brakes, waits for accepted corrections against mapped landmarks, and replans after recovery. Persistent observation loss produces an explicit abort.
 
 Across three seeds, supervised nominal and temporary-outage missions complete with positive clearance audits and meet the actual home-arrival tolerances. Persistent-outage missions stop exploring and abort. The unsupervised baseline exposes a failure: it reports completion during persistent observation loss while actually ending **2.1–4.0 m from home**, with envelope violations. Mission status, actual arrival, and actual clearance are audited separately.
+
+**Localization recovery repair.** Three first sightings grew the stopped rover’s map and coverage while it waited. The third packet containing an accepted reobservation restored exploration at 3.80 s. Across the 18 rerun missions, every terminal outcome, all 58 timed transitions and every coverage mask matched the published baseline. Only four correction-age samples changed. The next task is the braking/timeout repair. [Diagnostic figure](docs/figures/localization-recovery.png) · [Regression walkthrough](docs/exploration.md#discovery-during-a-localization-stop) · [18-case comparison](results/exploration-recovery/comparison.md)
 
 ## Project status
 
@@ -22,14 +24,14 @@ Across three seeds, supervised nominal and temporary-outage missions complete wi
 | 03 · Sensing and localization | Complete | [Walkthrough and gallery](MILESTONE_03.md) |
 | 04 · Landmark mapping and SLAM | Complete | [Walkthrough and gallery](MILESTONE_04.md) |
 | 05 · Decision-making and viewpoint exploration | Complete | [Protocol](docs/exploration.md), [18 missions](results/exploration/), [verification](docs/exploration-verification.md) |
-| 06 · Unknown-space occupancy mapping and exploration | Next | Sense obstacle geometry, build free/occupied/unknown space, and select goals from that evolving map |
+| 06 · Unknown-space occupancy mapping and exploration | Planned after supervisor repairs | Sense obstacle geometry, build free/occupied/unknown space, and select goals from that evolving map |
 | Later · Precise goal regulation | Planned | Stationary parking with final-pose regulation and stronger stopping guarantees |
 
 Exploration here means choosing among supplied **candidate observation viewpoints** using estimated coverage and map uncertainty. The obstacle map remains supplied. Point-landmark positions remain initially unknown to SLAM. There is no obstacle occupancy learning or frontier discovery in this milestone.
 
 ## Record of completed steps
 
-This record connects every completed implementation stage to its visual evidence. The [complete gallery](GALLERY.md) displays all 40 figures, seven animations, 21 SVG exports, and 21 animation review frames. Earlier walkthroughs describe their original milestone; this README and [PLAN.md](PLAN.md) give the current status.
+This record connects every completed implementation stage to its visual evidence. The [complete gallery](GALLERY.md) displays all 41 figures, seven animations, 21 SVG exports, and 21 animation review frames. Earlier walkthroughs describe their original milestone; this README and [PLAN.md](PLAN.md) give the current status.
 
 ### 01 · Trajectory tracking foundations
 
@@ -103,7 +105,7 @@ Added inverse-observation landmark initialization, joint rover/map covariance, r
 
 ### 05 · Decision-making and viewpoint exploration
 
-Added belief-based viewpoint utility, checked online routes, zero-speed waypoint control, localization-health supervision, recovery replanning, return home, and explicit aborts. **18 missions** compare supervised and unsupervised policies across three seeds and three observation conditions. Supervised nominal and temporary-outage missions all pass the actual-home and clearance audits. Persistent-loss baselines report completion metres from home; supervised missions abort. [Detailed outcomes](#measured-outcomes) and the six figures below retain both results.
+Added belief-based viewpoint utility, checked online routes, zero-speed waypoint control, localization-health supervision, recovery replanning, return home, and explicit aborts. **18 missions** compare supervised and unsupervised policies across three seeds and three observation conditions. Supervised nominal and temporary-outage missions all pass the actual-home and clearance audits. Persistent-loss baselines report completion metres from home; supervised missions abort. [Detailed outcomes](#measured-outcomes) and the milestone figures below retain both results.
 
 | Completed step | Visual evidence |
 | :-- | :-- |
@@ -173,13 +175,13 @@ python scripts/audit_progress.py
 
 This checks local documentation links and section anchors, Git tracking, every saved-result checksum, gallery provenance, and complete README/gallery coverage for the five registered milestones. The README links every primary figure and animation directly; the gallery additionally links every SVG and review frame. It fails if an asset is missing, altered, untracked, or omitted. Run the five `explorer …verify` commands above for numerical/estimator/mission replay; the documentation audit does not replace them.
 
-GitHub's **About description and all nine capability topics were updated and read back successfully** on 2026-10-26. The optional [CI template](docs/checks-workflow.yml) remains documented rather than active; no GitHub Actions success is claimed. The [delivery instructions](AGENTS.md) require preserving earlier evidence, updating this record, and verifying every progress push. Milestone 06 remains the exact next implementation step.
+GitHub's **About description and all nine capability topics were updated and read back successfully** on 2026-10-26. The optional [CI template](docs/checks-workflow.yml) remains documented rather than active; no GitHub Actions success is claimed. The [delivery instructions](AGENTS.md) require preserving earlier evidence, updating this record, and verifying every progress push. The next task is the braking/timeout repair in the exploration supervisor.
 
 ## What changed
 
 - **Goal selection:** a deterministic utility combines unseen modelled observation cells, estimated landmark uncertainty, and checked route length. Every candidate score and selected goal is recorded. This is a greedy heuristic without a global optimality claim.
 - **Online planning:** the planner connects the continuous pose estimate to a lattice through a checked segment, uses A* where needed, and validates all shortcut segments. Goals are replanned after recovery or a large pose correction.
-- **Mission supervision:** `exploring → returning → complete`, with `braking → waiting → resume/abort` when landmark information is stale or position uncertainty grows. Fresh observations and recovery hysteresis govern resumption; the policy cannot read the outage schedule.
+- **Mission supervision:** `exploring → returning → complete`, with `braking → waiting → resume/abort` when landmark information is stale or position uncertainty grows. Three healthy packets with accepted reobservations and low estimated speed permit resumption; the policy cannot read the outage schedule.
 - **Zero-speed control:** a heading/speed waypoint controller permits braking, waiting, and turning at rest. The earlier flatness controller and all of its evidence remain intact. Low-speed arrival is distinct from precise parked-pose regulation.
 
 ## Measured outcomes
@@ -274,4 +276,4 @@ Read the [mission protocol and transition rules](docs/exploration.md), [source n
 
 Assumptions remain a supplied static obstacle map, known feature IDs, synchronous synthetic sensors, a local initial-pose prior, and kinematic actuation. Estimated coverage is a proxy. The health rules are heuristics, and the clearance audit remains conditioned on numerical integration endpoints without a formal global RK4 error enclosure. There is no hardware validation or exact stationary parking claim.
 
-The next milestone is **unknown-space occupancy mapping and exploration**. The [optional CI template](docs/checks-workflow.yml) includes all five milestones. Original code and figures use the [MIT license](LICENSE); study sources are attributed separately.
+After the braking/timeout repair, the next milestone is **unknown-space occupancy mapping and exploration**. The [optional CI template](docs/checks-workflow.yml) includes all five milestones. Original code and figures use the [MIT license](LICENSE); study sources are attributed separately.

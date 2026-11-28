@@ -1,6 +1,6 @@
 # Complete visual gallery
 
-All **40 figures and seven animations** from the five completed milestones are collected here. Earlier visualizations stay in this cumulative gallery as the project advances. SVG versions and the retained animation review frames are linked alongside the figures.
+All **41 figures and seven animations** from the five completed milestones are collected here. Earlier visualizations stay in this cumulative gallery as the project advances. SVG versions and the retained animation review frames are linked alongside the figures.
 
 [Current project status and reproduction commands](README.md)
 
@@ -10,7 +10,7 @@ All **40 figures and seven animations** from the five completed milestones are c
 | [02 · Obstacle-aware navigation](#milestone-02-obstacle-aware-navigation) | 11 | 2 |
 | [03 · Sensing and localization](#milestone-03-sensing-and-localization) | 6 | 1 |
 | [04 · Landmark mapping and SLAM](#milestone-04-landmark-mapping-and-slam) | 6 | 1 |
-| [05 · Decision-making and exploration](#milestone-05-decision-making-and-exploration) | 6 | 1 |
+| [05 · Decision-making and exploration](#milestone-05-decision-making-and-exploration) | 7 | 1 |
 
 ## Milestone 01: Trajectory tracking
 
@@ -263,6 +263,10 @@ All empirical figures and replay frames use saved data. Amber is the baseline wi
 ![Per-seed model coverage and actual home error distinguish reported completion from arrival](media/exploration/06_completion_audit.png)
 
 **06 · Completion audit.** A belief-based return can end metres from home. Aborted runs do not claim arrival; they remain included.
+
+![Three first sightings restart the reviewed supervisor. The repaired supervisor waits for three packets with accepted corrections.](docs/figures/localization-recovery.png)
+
+**07 · Landmark discovery and localization recovery.** The stopped rover enters `waiting` at 2.05 s. The reviewed supervisor resumes on the third first sighting at 2.60 s. The repaired supervisor resumes at 3.80 s, on the third packet that corrects a mapped landmark. The mixed packet at 2.80 s corrects two landmarks and counts once toward recovery. [Regression trace](docs/data/localization-recovery-trace.csv) · [Renderer](scripts/plot_localization_recovery.py).
 
 ### Animation review frames
 
