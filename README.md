@@ -3,7 +3,7 @@
 A wheeled-rover learning project accompanying *Principles of Robot Autonomy*. We are building toward navigation, localization, mapping, exploration, and a return home—one reproducible milestone at a time.
 
 <!-- Keep the cumulative gallery link and visual history when advancing milestones. Append new milestones to GALLERY.md without removing earlier figures. -->
-**[Complete visual gallery: all 41 figures and seven animations](GALLERY.md)**
+**[Complete visual gallery: all 42 figures and seven animations](GALLERY.md)**
 
 [Tracking](GALLERY.md#milestone-01-trajectory-tracking) · [Navigation](GALLERY.md#milestone-02-obstacle-aware-navigation) · [Localization](GALLERY.md#milestone-03-sensing-and-localization) · [SLAM](GALLERY.md#milestone-04-landmark-mapping-and-slam) · [Exploration](GALLERY.md#milestone-05-decision-making-and-exploration)
 
@@ -13,7 +13,9 @@ A wheeled-rover learning project accompanying *Principles of Robot Autonomy*. We
 
 Across three seeds, supervised nominal and temporary-outage missions complete with positive clearance audits and meet the actual home-arrival tolerances. Persistent-outage missions stop exploring and abort. The unsupervised baseline exposes a failure: it reports completion during persistent observation loss while actually ending **2.1–4.0 m from home**, with envelope violations. Mission status, actual arrival, and actual clearance are audited separately.
 
-**Localization recovery repair.** Three first sightings grew the stopped rover’s map and coverage while it waited. The third packet containing an accepted reobservation restored exploration at 3.80 s. Across the 18 rerun missions, every terminal outcome, all 58 timed transitions and every coverage mask matched the published baseline. Only four correction-age samples changed. The next task is the braking/timeout repair. [Diagnostic figure](docs/figures/localization-recovery.png) · [Regression walkthrough](docs/exploration.md#discovery-during-a-localization-stop) · [18-case comparison](results/exploration-recovery/comparison.md)
+**Localization recovery repair.** Three first sightings grew the stopped rover’s map and coverage while it waited. The third packet containing an accepted reobservation restored exploration at 3.80 s. Across the 18 rerun missions, every terminal outcome, all 58 timed transitions and every coverage mask matched the published baseline. Only four correction-age samples changed. [Diagnostic figure](docs/figures/localization-recovery.png) · [Regression walkthrough](docs/exploration.md#discovery-during-a-localization-stop) · [18-case comparison](results/exploration-recovery/comparison.md)
+
+**Localization deadline repair.** A stale-localization intervention at 3.00 s now aborts at 17.00 s even when the rover is still braking. A stopped rover can recover on the preceding tick. A nonfinite speed estimate produces an explicit abort and a finite neutral request in either supervisor mode. All 18 standard missions reproduced PR #1’s terminal outcomes, transition times and coverage. The next repair is the terminal ground-speed audit. [Diagnostic figure](docs/figures/localization-deadline.png) · [Boundary cases and motion at abort](docs/exploration.md#deadline-during-braking-and-waiting) · [18-run comparison](results/exploration-deadline/comparison.md)
 
 ## Project status
 
@@ -31,7 +33,7 @@ Exploration here means choosing among supplied **candidate observation viewpoint
 
 ## Record of completed steps
 
-This record connects every completed implementation stage to its visual evidence. The [complete gallery](GALLERY.md) displays all 41 figures, seven animations, 21 SVG exports, and 21 animation review frames. Earlier walkthroughs describe their original milestone; this README and [PLAN.md](PLAN.md) give the current status.
+This record connects every completed implementation stage to its visual evidence. The [complete gallery](GALLERY.md) displays all 42 figures, seven animations, 21 SVG exports, and 21 animation review frames. Earlier walkthroughs describe their original milestone; this README and [PLAN.md](PLAN.md) give the current status.
 
 ### 01 · Trajectory tracking foundations
 
@@ -175,7 +177,7 @@ python scripts/audit_progress.py
 
 This checks local documentation links and section anchors, Git tracking, every saved-result checksum, gallery provenance, and complete README/gallery coverage for the five registered milestones. The README links every primary figure and animation directly; the gallery additionally links every SVG and review frame. It fails if an asset is missing, altered, untracked, or omitted. Run the five `explorer …verify` commands above for numerical/estimator/mission replay; the documentation audit does not replace them.
 
-GitHub's **About description and all nine capability topics were updated and read back successfully** on 2026-10-26. The optional [CI template](docs/checks-workflow.yml) remains documented rather than active; no GitHub Actions success is claimed. The [delivery instructions](AGENTS.md) require preserving earlier evidence, updating this record, and verifying every progress push. The next task is the braking/timeout repair in the exploration supervisor.
+GitHub's **About description and all nine capability topics were updated and read back successfully** on 2026-10-26. The optional [CI template](docs/checks-workflow.yml) remains documented rather than active; no GitHub Actions success is claimed. The [delivery instructions](AGENTS.md) require preserving earlier evidence, updating this record, and verifying every progress push. The next task is the terminal ground-speed audit.
 
 ## What changed
 
@@ -276,4 +278,4 @@ Read the [mission protocol and transition rules](docs/exploration.md), [source n
 
 Assumptions remain a supplied static obstacle map, known feature IDs, synchronous synthetic sensors, a local initial-pose prior, and kinematic actuation. Estimated coverage is a proxy. The health rules are heuristics, and the clearance audit remains conditioned on numerical integration endpoints without a formal global RK4 error enclosure. There is no hardware validation or exact stationary parking claim.
 
-After the braking/timeout repair, the next milestone is **unknown-space occupancy mapping and exploration**. The [optional CI template](docs/checks-workflow.yml) includes all five milestones. Original code and figures use the [MIT license](LICENSE); study sources are attributed separately.
+After the terminal ground-speed audit, the next milestone is **unknown-space occupancy mapping and exploration**. The [optional CI template](docs/checks-workflow.yml) includes all five milestones. Original code and figures use the [MIT license](LICENSE); study sources are attributed separately.

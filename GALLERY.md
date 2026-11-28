@@ -1,6 +1,6 @@
 # Complete visual gallery
 
-All **41 figures and seven animations** from the five completed milestones are collected here. Earlier visualizations stay in this cumulative gallery as the project advances. SVG versions and the retained animation review frames are linked alongside the figures.
+All **42 figures and seven animations** from the five completed milestones are collected here. Earlier visualizations stay in this cumulative gallery as the project advances. SVG versions and the retained animation review frames are linked alongside the figures.
 
 [Current project status and reproduction commands](README.md)
 
@@ -10,7 +10,7 @@ All **41 figures and seven animations** from the five completed milestones are c
 | [02 · Obstacle-aware navigation](#milestone-02-obstacle-aware-navigation) | 11 | 2 |
 | [03 · Sensing and localization](#milestone-03-sensing-and-localization) | 6 | 1 |
 | [04 · Landmark mapping and SLAM](#milestone-04-landmark-mapping-and-slam) | 6 | 1 |
-| [05 · Decision-making and exploration](#milestone-05-decision-making-and-exploration) | 7 | 1 |
+| [05 · Decision-making and exploration](#milestone-05-decision-making-and-exploration) | 8 | 1 |
 
 ## Milestone 01: Trajectory tracking
 
@@ -267,6 +267,10 @@ All empirical figures and replay frames use saved data. Amber is the baseline wi
 ![Three first sightings restart the reviewed supervisor. The repaired supervisor waits for three packets with accepted corrections.](docs/figures/localization-recovery.png)
 
 **07 · Landmark discovery and localization recovery.** The stopped rover enters `waiting` at 2.05 s. The reviewed supervisor resumes on the third first sighting at 2.60 s. The repaired supervisor resumes at 3.80 s, on the third packet that corrects a mapped landmark. The mixed packet at 2.80 s corrects two landmarks and counts once toward recovery. [Regression trace](docs/data/localization-recovery-trace.csv) · [Renderer](scripts/plot_localization_recovery.py).
+
+![The speed estimate stays at 0.20 m/s. At the 17.00 s deadline the repaired supervisor aborts, while the previous supervisor keeps braking.](docs/figures/localization-deadline.png)
+
+**08 · Localization deadline during braking.** A stale belief starts braking at 3.00 s. With the speed estimate held at +0.20 m/s, the previous supervisor still reports `braking` at 18.00 s. The repaired supervisor records `localization_timeout` at 17.00 s. Its plotted state history ends at that tick. The CSV includes further terminal command probes through 18.00 s. [Recorded ticks](docs/data/localization-deadline-trace.csv) · [Renderer](scripts/plot_localization_deadline.py).
 
 ### Animation review frames
 

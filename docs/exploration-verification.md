@@ -2,6 +2,10 @@
 
 Verified on 2026-10-25 using Python 3.13.5 and NumPy 2.5.4. The [manifest](../results/exploration/manifest.json) records runtime, configuration, source hashes, and numerical input/output hashes.
 
+## Localization deadline repair
+
+The pre-fix tests reproduced the braking deadline miss and traced nonfinite speed requests to the plant boundary in both supervisor modes. After the repair, all **130 tests** passed. Ruff lint and format checks passed on `src`, `tests` and `scripts`. Simulation and replay agreed on the abort from braking, and a saved fault run replayed the distinction between an absent speed reading and a delivered NaN. Both archives and the fresh campaign passed all 54 replays. All 42 standard evidence files listed in the new manifest matched PR #1 byte for byte. [Decision and motion traces](exploration.md#deadline-during-braking-and-waiting) · [Campaign comparison](../results/exploration-deadline/comparison.md)
+
 ## Localization recovery repair · 2026-11-28
 
 The real-packet regression failed on the reviewed implementation and passed after the repair. The full suite passed all 115 tests. Ruff lint and format checks passed for `src`, `tests` and `scripts`. The repaired verifier replayed all 18 original missions and all 18 fresh missions. Four correction-age samples changed in one unguarded case. Every transition, terminal outcome and coverage history matched. [Regression trace](data/localization-recovery-trace.csv) · [Campaign comparison](../results/exploration-recovery/comparison.md)
