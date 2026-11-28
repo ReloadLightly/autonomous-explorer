@@ -1,0 +1,108 @@
+"""Mission-level localization deadlines on the configured 20 Hz control grid."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from autonomous_explorer.exploration_evidence import new_mission, resolve_config
+from autonomous_explorer.mission import Belief
+
+
+def guarded_mission():
+    config = resolve_config(Path(__file__).resolve().parents[1] / "configs/exploration.json")
+    return new_mission(config, "guarded")
+
+
+def moving_belief():
+    return Belief(
+        np.array([1.5, 1.0, 0.20, 0.0]),
+        np.diag([0.01, 0.01, 0.001, 0.001]),
+        np.empty((0, 2)),
+        np.empty((0, 2, 2)),
+        last_correction_s=0.0,
+    )
+
+
+def braking_trace(mission, stop_time_s):
+    """Inject a speed estimate on each tick through 18 s, including after any abort."""
+    belief = moving_belief()
+    rows = []
+    for tick in range(60, 361):
+        time = tick / 20
+        if time >= stop_time_s:
+            belief.rover[2] = 0.0
+        requested = mission.command(belief, time, False)
+        rows.append((time, belief.rover[2], mission.state, *requested))
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("stop_time_s", "state_before_timeout"),
+    [(np.inf, "braking"), (17.0, "braking"), (4.0, "waiting")],
+    ids=["held-moving", "low-at-deadline", "already-waiting"],
+)
+def test_intervention_deadline_in_braking_and_waiting(stop_time_s, state_before_timeout):
+    mission = guarded_mission()
+    trace = braking_trace(mission, stop_time_s)
+    for time, speed, state, acceleration, yaw in trace:
+        assert (acceleration, yaw) == (-mission.policy["speed_gain_per_s"] * speed, 0.0)
+        if time >= 17.0:
+            expected = "aborted"
+        elif time >= stop_time_s:
+            expected = "waiting"
+        else:
+            expected = "braking"
+        assert state == expected, f"supervisor state at {time:.2f} s"
+    assert mission.events[0] == {
+        "time_s": 3.0,
+        "from": "exploring",
+        "to": "braking",
+        "reason": "stale_landmarks",
+    }
+    aborts = [e for e in mission.events if e.get("to") == "aborted"]
+    assert aborts == [
+        {
+            "time_s": 17.0,
+            "from": state_before_timeout,
+            "to": "aborted",
+            "reason": "localization_timeout",
+        }
+    ]
+    assert mission.abort_reason == "localization_timeout"
+
+
+def test_braking_aborts_on_first_tick_past_deadline():
+    mission, belief = guarded_mission(), moving_belief()
+    for time in [3.0, 16.95, 17.05]:
+        mission.command(belief, time, False)
+    assert mission.state == "aborted"
+    assert mission.events[-1]["time_s"] == 17.05
+
+
+@pytest.mark.parametrize(
+    ("third_packet_s", "state", "reason"),
+    [(16.95, "returning", "localization_recovered"), (17.0, "aborted", "localization_timeout")],
+)
+def test_recovery_packet_on_last_tick_before_deadline_and_at_deadline(
+    third_packet_s, state, reason
+):
+    mission, belief = guarded_mission(), moving_belief()
+    mission.state = "returning"
+    mission.command(belief, 3.0, False)
+    belief.rover[2] = 0.0
+    mission.command(belief, 4.0, False)
+    assert mission.state == "waiting"
+    for time in (16.55, 16.75):
+        belief.last_correction_s = time
+        mission.command(belief, time, True)
+        assert mission.state == "waiting"
+    belief.last_correction_s = third_packet_s
+    mission.command(belief, third_packet_s, True)
+    assert mission.state == state
+    assert mission.events[-1] == {
+        "time_s": third_packet_s,
+        "from": "waiting",
+        "to": state,
+        "reason": reason,
+    }
