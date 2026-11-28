@@ -1,9 +1,46 @@
 """Reproduce, simulate, render, or verify the rover autonomy milestones."""
 
 import argparse
+import csv
 import json
+import sys
+from pathlib import Path
 
-from .evidence import run_experiments, verify_evidence
+import numpy as np
+
+from .evidence import read_json, run_experiments, verify_evidence
+
+
+def write_home_audit_csv(results, stream):
+    """Evaluate saved plant intervals without rerunning the mission or estimator."""
+    from .exploration_evidence import terminal_home_audit, verified_exploration_manifest
+
+    root = Path(results)
+    manifest = verified_exploration_manifest(root)
+    config = read_json(root / "config.json")
+    rows = []
+    for run in manifest["runs"]:
+        metadata = read_json(root / run["metadata"])
+        with np.load(root / run["log"], allow_pickle=False) as log:
+            audit = terminal_home_audit(log, metadata, config)
+        rows.append(
+            {
+                "scenario": metadata["scenario"]["name"],
+                "seed": metadata["seed"],
+                "mode": metadata["mode"],
+                "mission_status": metadata["status"]["mission_status"],
+                "evaluation_home_tolerance_m": config["evaluation_home_tolerance_m"],
+                "evaluation_stopped_speed_mps": config["evaluation_stopped_speed_mps"],
+                **audit,
+            }
+        )
+    if not rows:
+        raise ValueError("Exploration manifest contains no runs")
+    order = {scenario["name"]: index for index, scenario in enumerate(config["scenarios"])}
+    rows.sort(key=lambda row: (order[row["scenario"]], row["mode"], row["seed"]))
+    writer = csv.DictWriter(stream, fieldnames=rows[0].keys(), lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
 
 
 def main():
@@ -12,6 +49,7 @@ def main():
     parser.add_argument(
         "command",
         choices=commands
+        + ["explore-audit-home"]
         + [
             prefix + name
             for prefix in ["plan-", "localize-", "slam-", "explore-"]
@@ -35,6 +73,8 @@ def main():
             from .exploration_render import render_exploration
 
             render_exploration(results, media)
+        if command == "audit-home":
+            write_home_audit_csv(results, sys.stdout)
         if command == "verify":
             manifest = verify_exploration(results)
             print(f"Verified exploration: {len(manifest['runs'])} mission/SLAM/control replays.")

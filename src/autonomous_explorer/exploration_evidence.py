@@ -26,7 +26,7 @@ from .slam_evidence import (
 )
 
 MODES = ("unguarded", "guarded")
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def resolve_config(path):
@@ -266,7 +266,7 @@ def simulate_exploration(config, times, inputs, scenario, mode):
 
 def replay_exploration(log, config, mode, *, schema_version=SCHEMA_VERSION):
     """Reconstruct SLAM and mission solely from saved packets and applied commands."""
-    if schema_version not in (1, 2, 3, SCHEMA_VERSION):
+    if schema_version not in range(1, SCHEMA_VERSION + 1):
         raise ValueError(f"Unknown exploration schema version: {schema_version}")
     estimator = new_estimator(config, config["initial_state"], "slam")
     mission = new_mission(
@@ -327,17 +327,49 @@ def replay_exploration(log, config, mode, *, schema_version=SCHEMA_VERSION):
     return result, mission.events, mission.decisions
 
 
-def exploration_metrics(log, metadata, config):
+def terminal_home_audit(log, metadata, config):
+    """Audit actual arrival using the final stored speed and the last held disturbance."""
+    states, disturbance = log["states"], log["disturbance"]
+    if not len(states) or not (len(disturbance) == len(log["applied"]) == len(states) - 1):
+        raise ValueError(
+            "Expected N actual states and N-1 applied commands and disturbances with N >= 1"
+        )
+    home_error = float(np.linalg.norm(states[-1, :2] - config["initial_state"][:2]))
+    eligible = (
+        metadata["status"]["mission_status"] == "complete"
+        and home_error <= config["evaluation_home_tolerance_m"]
+    )
+    speed_limit = config["evaluation_stopped_speed_mps"]
+    stored_speed = float(states[-1, 2])
+    terminal_speed = peak_speed = None
+    if len(disturbance):
+        # v is affine under held acceleration. Both endpoints use the final interval's offset.
+        start_speed, terminal_speed = map(float, np.abs(states[-2:, 2] + disturbance[-1, 0]))
+        peak_speed = max(start_speed, terminal_speed)
+    return {
+        "actual_home_error_m": home_error,
+        "actual_final_speed_mps": stored_speed,
+        "home_audit": eligible and abs(stored_speed) <= speed_limit,
+        "terminal_ground_speed_mps": terminal_speed,
+        "final_interval_peak_ground_speed_mps": peak_speed,
+        "home_audit_terminal_ground_speed": eligible
+        and (None if terminal_speed is None else terminal_speed <= speed_limit),
+        "home_audit_final_interval_peak": eligible
+        and (None if peak_speed is None else peak_speed <= speed_limit),
+    }
+
+
+def exploration_metrics(log, metadata, config, *, schema_version=SCHEMA_VERSION):
     error = log["estimates"] - log["states"]
     error[:, 3] = wrap_angle(error[:, 3])
     clearance = log["sampled_clearance_m"]
     overlap = clearance <= 0
-    home_error = float(np.linalg.norm(log["states"][-1, :2] - config["initial_state"][:2]))
-    home_audit = (
-        metadata["status"]["mission_status"] == "complete"
-        and home_error <= config["evaluation_home_tolerance_m"]
-        and abs(log["states"][-1, 2]) <= config["evaluation_stopped_speed_mps"]
-    )
+    home = terminal_home_audit(log, metadata, config)
+    if schema_version < 5:
+        home = {
+            key: home[key]
+            for key in ("actual_home_error_m", "actual_final_speed_mps", "home_audit")
+        }
     return {
         **map_metrics(log, config),
         **metadata["status"],
@@ -350,9 +382,7 @@ def exploration_metrics(log, metadata, config):
         if len(log["applied"])
         else None,
         "disk_overlap_samples": int(overlap.sum()),
-        "actual_home_error_m": home_error,
-        "home_audit": bool(home_audit),
-        "actual_final_speed_mps": float(log["states"][-1, 2]),
+        **home,
         "estimated_final_speed_mps": float(log["estimates"][-1, 2])
         if np.isfinite(log["estimates"][-1, 2])
         else None,
@@ -368,10 +398,19 @@ def exploration_metrics(log, metadata, config):
     }
 
 
-def summary_table(outcomes, config):
+def summary_table(outcomes, config, *, schema_version=SCHEMA_VERSION):
+    home_columns = {"home_audit": "Home audit"}
+    if schema_version >= 5:
+        home_columns = {
+            "home_audit": "Home (stored speed)",
+            "home_audit_terminal_ground_speed": "Home (terminal ground speed)",
+            "home_audit_final_interval_peak": "Home (final-interval peak ground speed)",
+        }
     rows = [
-        "| Case | Supervisor | Reports complete | Home audit | Aborted | Clear audit | Mean model coverage |",
-        "| :-- | :-- | --: | --: | --: | --: | --: |",
+        "| Case | Supervisor | Reports complete | "
+        + " | ".join(home_columns.values())
+        + " | Aborted | Clear audit | Mean model coverage |",
+        "| :-- | :-- |" + " --: |" * (4 + len(home_columns)),
     ]
     for scenario in config["scenarios"]:
         for mode in MODES:
@@ -380,10 +419,16 @@ def summary_table(outcomes, config):
             aborted = sum(m["last_state"] == "aborted" for m in runs)
             clear = sum(m["clear_audit"] for m in runs)
             coverage = np.mean([m["estimated_coverage_fraction"] for m in runs])
-            home = sum(m["home_audit"] for m in runs)
+            home_counts = []
+            for key in home_columns:
+                verdicts = [m[key] for m in runs]
+                missing = verdicts.count(None)
+                count = f"{verdicts.count(True)}/{len(runs) - missing}"
+                home_counts.append(f"{count} ({missing} unavailable)" if missing else count)
+            home = " | ".join(home_counts)
             rows.append(
                 f"| {scenario['name'].replace('_', ' ')} | {mode} | {complete}/{len(runs)} | "
-                f"{home}/{len(runs)} | {aborted}/{len(runs)} | {clear}/{len(runs)} | {coverage:.1%} |"
+                f"{home} | {aborted}/{len(runs)} | {clear}/{len(runs)} | {coverage:.1%} |"
             )
     return "\n".join(rows) + "\n"
 
@@ -426,6 +471,7 @@ def run_exploration(config_path, output):
         root / "manifest.json",
         {
             "schema_version": SCHEMA_VERSION,
+            "home_audits": "complete and within actual home tolerance, with separate stored, terminal ground and final-interval peak ground speed checks",
             "localization_deadline": "first braking or waiting tick at or after the deadline; grid-aligned intervals use tick addition",
             "invalid_speed_estimate": "abort in either mode with a finite neutral request",
             "localization_health": "age and recovery count use packets with updated or revisited landmarks",
@@ -449,14 +495,22 @@ def run_exploration(config_path, output):
     return outcomes
 
 
-def verify_exploration(root):
+def verified_exploration_manifest(root):
     root = Path(root)
-    config, manifest = read_json(root / "config.json"), read_json(root / "manifest.json")
+    manifest = read_json(root / "manifest.json")
     for name, digest in manifest["files_sha256"].items():
         if sha256(root / name) != digest:
             raise ValueError(f"Exploration checksum mismatch: {name}")
+    return manifest
+
+
+def verify_exploration(root):
+    root = Path(root)
+    manifest = verified_exploration_manifest(root)
+    config = read_json(root / "config.json")
     outcomes = read_json(root / "metrics.json")
-    if (root / "summary.md").read_text() != summary_table(outcomes, config):
+    schema = manifest["schema_version"]
+    if (root / "summary.md").read_text() != summary_table(outcomes, config, schema_version=schema):
         raise ValueError("Exploration summary mismatch")
     for entry in manifest["runs"]:
         log, metadata = load_log(root / entry["log"]), read_json(root / entry["metadata"])
@@ -478,7 +532,10 @@ def verify_exploration(root):
         ):
             if not np.array_equal(log[key], value):
                 raise ValueError(f"Exploration clearance mismatch: {entry['name']}")
-        if exploration_metrics(log, metadata, config) != outcomes[entry["name"]]:
+        if (
+            exploration_metrics(log, metadata, config, schema_version=schema)
+            != outcomes[entry["name"]]
+        ):
             raise ValueError(f"Exploration metrics mismatch: {entry['name']}")
         if not np.array_equal(log["controller_states"], log["estimates"], equal_nan=True):
             raise ValueError(f"Exploration controller state mismatch: {entry['name']}")
