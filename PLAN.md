@@ -1,6 +1,6 @@
 # Project continuation and delivery
 
-This document records the published project state. It is not an independent rerun of the scientific results. Read the linked evidence and current code before continuing.
+This document records the published project state. The localization recovery repair below includes an independent rerun of the 18 exploration cases. Read the linked evidence and current code before continuing.
 
 ## Published milestone status
 
@@ -13,7 +13,7 @@ Implementation snapshot: milestone 05 at 2b4fba64f88c180c2f4c44ac1a502250a9fcf0d
 | 03: Sensing and localization | Reported complete | [MILESTONE_03.md](MILESTONE_03.md), [results](results/localization/) |
 | 04: Landmark mapping and SLAM | Reported complete | [MILESTONE_04.md](MILESTONE_04.md), [results](results/slam/) |
 | 05: Decision-making and viewpoint exploration | Reported complete | [Protocol](docs/exploration.md), [verification](docs/exploration-verification.md), [results](results/exploration/) |
-| 06: Unknown-space occupancy mapping and exploration | Next in current README | Scope below |
+| 06: Unknown-space occupancy mapping and exploration | Planned after supervisor repairs | Scope below |
 | Later: Precise goal regulation | Planned in current README | Stationary parking and final-pose regulation |
 | Later: Learning-based decision-making | Provisional | Select a specific Chapter 18 extension after the classical exploration system is established |
 
@@ -23,15 +23,23 @@ The current mission selects among supplied candidate observation viewpoints and 
 
 ## Cumulative visual gallery
 
-The [complete visual gallery](GALLERY.md) now collects all 40 figures and seven animations, including SVG versions and 21 retained animation review frames. The README links to it prominently and displays all seven animations across the current milestone and visual history. Append future milestones while preserving earlier gallery sections and previews.
+The [complete visual gallery](GALLERY.md) now collects all 41 figures and seven animations, including SVG versions and 21 retained animation review frames. The README links to it prominently and displays all seven animations across the current milestone and visual history. Append future milestones while preserving earlier gallery sections and previews.
 
-The gallery navigation update was checked on 2026-10-25: all links and section anchors resolve, all 89 referenced media assets are tracked and reachable, and all 52 media files from the earlier navigation-era commit remain unchanged. The five existing curated-gallery/provenance checks passed. This documentation check did not rerun simulation campaigns. The next implementation step remains milestone 06 below.
+The gallery navigation update was checked on 2026-10-25: all links and section anchors resolve, all 89 referenced media assets are tracked and reachable, and all 52 media files from the earlier navigation-era commit remain unchanged. The five existing curated-gallery/provenance checks passed. This documentation check did not rerun simulation campaigns. At that audit, milestone 06 was the planned next step.
 
 The [2026-10-26 progress audit](docs/progress-audit.md) adds a README record of every completed step and direct links to all 40 figures and seven animations. All 89 media assets and 210 manifest-listed evidence files passed checksum/tracking checks, all PNGs and GIF frames decoded, all five saved-evidence verifiers passed, and the complete 113-test suite passed. Retained independent reproduction outputs match release evidence; no new simulation campaign was run. `python scripts/audit_progress.py` now checks documentation/anchor integrity and complete visual coverage. The old local CI branch and ignored development directories contain no additional completed implementation awaiting publication.
 
+## Localization recovery repair
+
+The stopped-rover regression failed on `14c3be1` when the third new landmark restored exploration at 2.60 s. Discovery now contributes to coverage while the correction clock keeps aging. In the same packet sequence the rover resumes at 3.80 s, on its third accepted reobservation packet. The 18-case rerun reproduced all terminal outcomes, timed transitions and coverage histories. Four correction-age samples changed in the unguarded temporary outage for seed 41. Both evidence schemas verify under the health rule used to produce each archive. [Diagnostic and trace](docs/exploration.md#discovery-during-a-localization-stop) · [Rerun and comparison](results/exploration-recovery/comparison.md)
+
 ## Next implementation step
 
-Continue with the README's unknown-space occupancy mapping and exploration milestone rather than restarting an earlier stage.
+Repair braking/timeout handling in the exploration supervisor. Reproduce what happens when the rover stays in `braking` through the localization timeout, then verify the timeout decision and stopping behavior.
+
+## Planned milestone 06
+
+Continue with unknown-space occupancy mapping and exploration after the supervisor repairs.
 
 Before implementing, inspect the current sensing, landmark estimation, planning, mission, evidence, and rendering interfaces. Consult the book's relevant sensor, mapping, planning, and decision-making sections and primary sources for any added occupancy/frontier method. Write the concrete assumptions and comparison protocol before running experiments.
 

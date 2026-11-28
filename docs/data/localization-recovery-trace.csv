@@ -1,0 +1,13 @@
+time_s,new_ids,updated_ids,revisited_ids,before_state,after_state,before_age_s,after_age_s,mapped,covered_cells
+2.0,,,,exploring,exploring,2.0,2.0,0,0
+2.05,,,,waiting,waiting,2.05,2.05,0,0
+2.2,0,,,waiting,waiting,0.0,2.2,1,20
+2.4,1,,,waiting,waiting,0.0,2.4,2,20
+2.6,2,,,exploring,waiting,0.0,2.6,3,20
+2.8,3,0 1,,exploring,waiting,0.0,0.0,4,20
+3.0,,,,exploring,waiting,0.2,0.2,4,20
+3.2,,,,exploring,waiting,0.4,0.4,4,20
+3.4,,,,exploring,waiting,0.6,0.6,4,20
+3.6,,0,,exploring,waiting,0.0,0.0,4,20
+3.8,,,2,exploring,exploring,0.0,0.0,4,20
+3.85,,,,exploring,exploring,0.05,0.05,4,20

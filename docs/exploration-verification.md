@@ -2,7 +2,11 @@
 
 Verified on 2026-10-25 using Python 3.13.5 and NumPy 2.5.4. The [manifest](../results/exploration/manifest.json) records runtime, configuration, source hashes, and numerical input/output hashes.
 
-## Completed checks
+## Localization recovery repair · 2026-11-28
+
+The real-packet regression failed on the reviewed implementation and passed after the repair. The full suite passed all 115 tests. Ruff lint and format checks passed for `src`, `tests` and `scripts`. The repaired verifier replayed all 18 original missions and all 18 fresh missions. Four correction-age samples changed in one unguarded case. Every transition, terminal outcome and coverage history matched. [Regression trace](data/localization-recovery-trace.csv) · [Campaign comparison](../results/exploration-recovery/comparison.md)
+
+## Original milestone checks · 2026-10-25
 
 - **113 tests passed**, including all 94 earlier tests and 19 new exploration checks. Coverage includes continuous-to-grid connectors and unreachable worlds; utility changes from coverage and estimated map uncertainty; braking/waiting/recovery/timeout transitions; recovery hysteresis; zero-speed turning/control; return decisions; pose-correction replanning; no reachable plans; truth/schedule-free mission replay; logged route checks; paired noise; actual-home auditing; result preservation; and gallery provenance.
 - `ruff check src tests`, `ruff format --check src tests`, and `git diff --check` passed. `uv lock --check --offline` passed; no runtime dependency was added.
