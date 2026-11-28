@@ -5,8 +5,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from autonomous_explorer.exploration_evidence import new_mission, resolve_config
+from autonomous_explorer.exploration_evidence import (
+    landmark_evidence,
+    new_mission,
+    observe_and_command,
+    resolve_config,
+)
 from autonomous_explorer.mission import Belief
+from autonomous_explorer.sensors import Observation
+from autonomous_explorer.simulation import time_grid
+from autonomous_explorer.slam_evidence import correct_estimator, new_estimator
 
 
 def guarded_mission():
@@ -121,3 +129,73 @@ def test_invalid_speed_on_deadline_records_both_timeout_and_estimator_fault():
         "estimator_fault": "nonfinite_speed_estimate",
     }
     np.testing.assert_array_equal(request, [0, 0])
+
+
+def off_origin_trace(speed, correction_ticks):
+    """Probe the supervisor with held speed and real accepted SLAM reobservations."""
+    config = resolve_config(Path(__file__).resolve().parents[1] / "configs/exploration.json")
+    times = time_grid(config["duration_s"], config["navigation"]["dt_s"])
+    mission = new_mission(config, "guarded")
+    config["initial_estimate_offset"] = [0.0] * 4
+    estimator = new_estimator(config, [1.5, 1.0, speed, 0.0], "slam")
+    landmark = Observation(None, np.array([0]), np.array([[1.0, 0.0]]))
+    empty = Observation(None, np.empty(0, dtype=int), np.empty((0, 2)))
+    correct_estimator(estimator, landmark, times[326], "slam", 1)
+    last_correction = 0.0
+    trace = {}
+    for tick in range(327, 650):
+        # One accepted update at 16.35 s makes tick 368 the first stale sample.
+        packet = landmark if tick == 327 or tick in correction_ticks else empty
+        codes, _, last_correction, _, _ = observe_and_command(
+            estimator, mission, packet, times[tick], 1, last_correction
+        )
+        trace[tick] = {
+            "time_s": float(times[tick]),
+            "estimated_speed_mps": float(estimator.state[2]),
+            "localization_corrected": landmark_evidence(codes)[1],
+            "state": mission.state,
+            "reason": mission.abort_reason,
+        }
+    assert mission.state in {"aborted", "exploring"}
+    assert [event["time_s"] for event in mission.events if event.get("to") == "braking"] == [
+        times[368]
+    ]
+    return trace, mission.events
+
+
+def test_held_moving_speed_aborts_on_tick_648_of_the_simulation_grid():
+    trace, events = off_origin_trace(0.20, ())
+    assert trace[647]["state"] == "braking"
+    assert trace[648]["state"] == "aborted"
+    assert events[-1] == {
+        "time_s": trace[648]["time_s"],
+        "from": "braking",
+        "to": "aborted",
+        "reason": "localization_timeout",
+    }
+
+
+@pytest.mark.parametrize(
+    ("ticks", "expected_state", "expected_reason"),
+    [
+        ((640, 644, 648), "aborted", "localization_timeout"),
+        ((636, 640, 644), "exploring", "localization_recovered"),
+    ],
+    ids=["third-on-deadline", "third-before-deadline"],
+)
+def test_third_accepted_correction_against_off_origin_deadline(
+    ticks, expected_state, expected_reason
+):
+    trace, events = off_origin_trace(0.0, ticks)
+    third = ticks[-1]
+    assert [tick for tick in range(368, 650) if trace[tick]["localization_corrected"]] == list(
+        ticks
+    )
+    assert trace[third - 1]["state"] == "waiting"
+    assert trace[third]["state"] == expected_state
+    assert {
+        "time_s": trace[third]["time_s"],
+        "from": "waiting",
+        "to": expected_state,
+        "reason": expected_reason,
+    } in events
