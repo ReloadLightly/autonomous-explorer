@@ -103,3 +103,24 @@ def test_invalid_speed_fault_at_command_and_plant_boundaries(monkeypatch, mode, 
     json.dumps(metrics, allow_nan=False)
     with np.errstate(invalid="ignore"):
         check_replay(config, mode, log, events, decisions)
+
+
+def test_recorded_fault_verifies_with_absent_and_invalid_speed_packets(monkeypatch, tmp_path):
+    times = np.arange(5) / 20
+    config, scenario, inputs = moving_rover(times)
+    config["duration_s"] = float(times[-1])
+    config["sensors"]["speed_every_steps"] = 2
+    config["seeds"] = [7]
+    config["scenarios"] = [dict(scenario, name="fault")]
+    # No speed packet at tick 1, a delivered NaN at tick 2.
+    inputs["speed_noise"][2] = np.nan
+    monkeypatch.setattr(ex, "draw_inputs", lambda *args: inputs)
+    config_path, results = tmp_path / "config.json", tmp_path / "results"
+    ex.write_json(config_path, config)
+    outcomes = ex.run_exploration(config_path, results)
+    manifest = ex.verify_exploration(results)
+    assert len(manifest["runs"]) == 2
+    for entry in manifest["runs"]:
+        log = ex.load_log(results / entry["log"])
+        np.testing.assert_array_equal(log["speed_observed"], [True, False, True])
+        assert outcomes[entry["name"]]["mission_status"] == "nonfinite_speed_estimate"

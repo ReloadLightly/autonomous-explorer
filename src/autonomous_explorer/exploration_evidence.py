@@ -111,7 +111,7 @@ def belief_from_filter(estimator, last_correction):
     )
 
 
-def new_mission(config, mode):
+def new_mission(config, mode, *, timeout_while_braking=True):
     if mode not in MODES:
         raise ValueError(f"Unknown mission mode: {mode}")
     return Mission(
@@ -120,6 +120,7 @@ def new_mission(config, mode):
         config["sensors"],
         config["initial_state"][:2],
         guarded=mode == "guarded",
+        timeout_while_braking=timeout_while_braking,
     )
 
 
@@ -188,7 +189,7 @@ def simulate_exploration(config, times, inputs, scenario, mode):
         jumps.append(jump)
         values, mask = np.full((count, 2), np.nan), np.zeros(count, dtype=bool)
         values[packet.landmark_ids], mask[packet.landmark_ids] = packet.range_bearing, True
-        speeds.append(np.nan if packet.speed is None else packet.speed)
+        speeds.append(packet.speed)
         readings.append(values)
         masks.append(mask)
         event_codes.append(codes)
@@ -221,7 +222,7 @@ def simulate_exploration(config, times, inputs, scenario, mode):
         applied=np.array(applied).reshape(-1, 2),
         saturated=np.array(saturated, dtype=bool).reshape(-1, 2),
         disturbance=disturbance[: n - 1],
-        speed_observations=np.array(speeds),
+        speed_observations=np.asarray(speeds, dtype=float),
         landmark_observations=np.array(readings),
         landmark_visible=np.array(masks),
         landmark_events=np.array(event_codes),
@@ -233,6 +234,10 @@ def simulate_exploration(config, times, inputs, scenario, mode):
         landmark_age_s=np.array(ages),
         pose_jump_m=np.array(jumps),
     )
+    # The ordinary NaN sentinel means no reading. Preserve presence explicitly
+    # when a sensor actually delivered NaN, so replay can reproduce the EKF fault.
+    if any(speed is not None and np.isnan(speed) for speed in speeds):
+        log["speed_observed"] = np.array([speed is not None for speed in speeds])
     clearance, lower = audit_clearance(log, world, rover_radius(nav))
     log["sampled_clearance_m"], log["interval_clearance_bound_m"] = clearance, lower
     status = {
@@ -254,12 +259,13 @@ def simulate_exploration(config, times, inputs, scenario, mode):
     return log, status, mission.events, mission.decisions
 
 
-def replay_exploration(log, config, mode, *, schema_version=2):
+def replay_exploration(log, config, mode, *, schema_version=3):
     """Reconstruct SLAM and mission solely from saved packets and applied commands."""
-    if schema_version not in (1, 2):
+    if schema_version not in (1, 2, 3):
         raise ValueError(f"Unknown exploration schema version: {schema_version}")
     estimator = new_estimator(config, config["initial_state"], "slam")
-    mission, last_correction = new_mission(config, mode), 0.0
+    mission = new_mission(config, mode, timeout_while_braking=schema_version >= 3)
+    last_correction = 0.0
     history = empty_history()
     actions, modes, goals, coverage, codes_history, nis_history, ages, jumps = (
         [],
@@ -272,11 +278,12 @@ def replay_exploration(log, config, mode, *, schema_version=2):
         [],
     )
     count = log["landmark_visible"].shape[1]
+    speed_observed = log.get("speed_observed", ~np.isnan(log["speed_observations"]))
     for k, time in enumerate(log["times"]):
         ids = np.flatnonzero(log["landmark_visible"][k])
         speed = log["speed_observations"][k]
         packet = Observation(
-            None if np.isnan(speed) else speed, ids, log["landmark_observations"][k, ids]
+            speed if speed_observed[k] else None, ids, log["landmark_observations"][k, ids]
         )
         codes, nis, last_correction, jump, command = observe_and_command(
             estimator, mission, packet, time, count, last_correction, legacy=schema_version == 1
@@ -327,7 +334,9 @@ def exploration_metrics(log, metadata, config):
     return {
         **map_metrics(log, config),
         **metadata["status"],
-        "rms_localization_m": float(np.sqrt(np.mean(np.sum(error[:, :2] ** 2, axis=1)))),
+        "rms_localization_m": float(np.sqrt(np.mean(np.sum(error[:, :2] ** 2, axis=1))))
+        if np.all(np.isfinite(error[:, :2]))
+        else None,
         "estimated_coverage_fraction": float(log["coverage"][-1].mean()),
         "min_disk_clearance_m": float(clearance.min()),
         "min_interval_clearance_bound_m": float(log["interval_clearance_bound_m"].min())
@@ -337,7 +346,9 @@ def exploration_metrics(log, metadata, config):
         "actual_home_error_m": home_error,
         "home_audit": bool(home_audit),
         "actual_final_speed_mps": float(log["states"][-1, 2]),
-        "estimated_final_speed_mps": float(log["estimates"][-1, 2]),
+        "estimated_final_speed_mps": float(log["estimates"][-1, 2])
+        if np.isfinite(log["estimates"][-1, 2])
+        else None,
         "path_length_m": float(np.linalg.norm(np.diff(log["states"][:, :2], axis=0), axis=1).sum()),
         "waiting_time_s": float(
             np.diff(log["times"])[log["mission_states"][:-1] == STATES["waiting"]].sum()
@@ -407,7 +418,9 @@ def run_exploration(config_path, output):
     write_json(
         root / "manifest.json",
         {
-            "schema_version": 2,
+            "schema_version": 3,
+            "localization_deadline": "first tick at or after intervention plus timeout, in braking or waiting",
+            "invalid_speed_estimate": "abort in either mode with a finite neutral request",
             "localization_health": "age and recovery count use packets with updated or revisited landmarks",
             "milestone": 5,
             "name": config["name"],
@@ -460,6 +473,6 @@ def verify_exploration(root):
                 raise ValueError(f"Exploration clearance mismatch: {entry['name']}")
         if exploration_metrics(log, metadata, config) != outcomes[entry["name"]]:
             raise ValueError(f"Exploration metrics mismatch: {entry['name']}")
-        if not np.array_equal(log["controller_states"], log["estimates"]):
+        if not np.array_equal(log["controller_states"], log["estimates"], equal_nan=True):
             raise ValueError(f"Exploration controller state mismatch: {entry['name']}")
     return manifest

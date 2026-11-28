@@ -46,7 +46,9 @@ def connect_plan(world, start, goal, resolution):
 class Mission:
     """Contains no true rover state, landmark coordinates, or outage schedule."""
 
-    def __init__(self, navigation, policy, sensors, home, guarded=True):
+    def __init__(
+        self, navigation, policy, sensors, home, guarded=True, *, timeout_while_braking=True
+    ):
         self.nav, self.policy, self.sensor = navigation, policy, sensors
         self.world = World.from_config(navigation["world"])
         self.planning_world = self.world.inflate(
@@ -70,7 +72,9 @@ class Mission:
         self.guarded = guarded
         self.path, self.path_index, self.goal_id = np.empty((0, 2)), 0, None
         self.events, self.decisions = [], []
-        self.bad_since, self.good_observations = None, 0
+        # Schemas 1 and 2 checked the same intervention clock only in waiting.
+        self.timeout_states = {"braking", "waiting"} if timeout_while_braking else {"waiting"}
+        self.localization_deadline_s, self.good_observations = None, 0
         self.abort_reason = None
         self.goals_completed, self.plan_count = 0, 0
 
@@ -90,6 +94,9 @@ class Mission:
 
     def brake(self, rover):
         # This controller is defined at zero speed; it does not use flatness inversion.
+        if not np.isfinite(rover[2]):
+            # Speed and its sign are unknown. This neutral request makes no stop claim.
+            return np.zeros(2)
         return np.array([-self.policy["speed_gain_per_s"] * rover[2], 0.0])
 
     def health(self, belief, time):
@@ -167,13 +174,23 @@ class Mission:
         p, rover = self.policy, belief.rover
         if discovered or localization_corrected:
             self.covered |= self.visible_cells(rover[:2])
-        stopped = abs(rover[2]) <= p["stopped_speed_mps"]
-        bad = self.health(belief, time) if self.guarded else None
         if self.state in {"complete", "aborted"}:
             return self.brake(rover)
+
+        expired = self.state in self.timeout_states and time >= self.localization_deadline_s
+        invalid_speed = not np.isfinite(rover[2])
+        if expired or invalid_speed:
+            self.abort_reason = "localization_timeout" if expired else "nonfinite_speed_estimate"
+            self.transition(time, "aborted", self.abort_reason)
+            if expired and invalid_speed:
+                self.events[-1]["estimator_fault"] = "nonfinite_speed_estimate"
+            return self.brake(rover)
+        stopped = abs(rover[2]) <= p["stopped_speed_mps"]
+        bad = self.health(belief, time) if self.guarded else None
         if self.state in {"exploring", "returning"} and (bad or pose_jump_m > p["replan_jump_m"]):
             self.resume_state = self.state
-            self.bad_since, self.good_observations = float(time), 0
+            self.localization_deadline_s = float(time) + p["localization_timeout_s"]
+            self.good_observations = 0
             self.path = np.empty((0, 2))
             self.transition(time, "braking", bad or "pose_correction")
         if self.state == "braking":
@@ -186,10 +203,7 @@ class Mission:
                 if localization_corrected and not bad
                 else (0 if bad else self.good_observations)
             )
-            if time - self.bad_since >= p["localization_timeout_s"]:
-                self.abort_reason = "localization_timeout"
-                self.transition(time, "aborted", self.abort_reason)
-            elif self.good_observations >= p["recovery_observations"] and stopped:
+            if self.good_observations >= p["recovery_observations"] and stopped:
                 self.transition(time, self.resume_state, "localization_recovered")
             return self.brake(rover)
         if not len(self.path):

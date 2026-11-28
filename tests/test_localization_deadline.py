@@ -106,3 +106,18 @@ def test_recovery_packet_on_last_tick_before_deadline_and_at_deadline(
         "to": state,
         "reason": reason,
     }
+
+
+def test_invalid_speed_on_deadline_records_both_timeout_and_estimator_fault():
+    mission, belief = guarded_mission(), moving_belief()
+    mission.command(belief, 3.0, False)
+    belief.rover[2] = np.nan
+    request = mission.command(belief, 17.0, True)
+    assert mission.events[-1] == {
+        "time_s": 17.0,
+        "from": "braking",
+        "to": "aborted",
+        "reason": "localization_timeout",
+        "estimator_fault": "nonfinite_speed_estimate",
+    }
+    np.testing.assert_array_equal(request, [0, 0])
