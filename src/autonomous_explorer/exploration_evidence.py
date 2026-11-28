@@ -15,6 +15,7 @@ from .planning import World, rover_radius
 from .sensors import Observation, sample_observation
 from .simulation import time_grid
 from .slam_evidence import (
+    EVENT_CODES,
     append_snapshot,
     correct_estimator,
     empty_history,
@@ -122,6 +123,34 @@ def new_mission(config, mode):
     )
 
 
+def landmark_evidence(codes):
+    """Return packet-level evidence of discovery and accepted reobservation."""
+    discovered = bool(np.any(codes == EVENT_CODES["new"]))
+    corrected = bool(
+        np.any((codes == EVENT_CODES["updated"]) | (codes == EVENT_CODES["revisited"]))
+    )
+    return discovered, corrected
+
+
+def observe_and_command(estimator, mission, packet, time, count, last_correction, *, legacy=False):
+    prior = estimator.state[:2].copy()
+    codes, nis = correct_estimator(estimator, packet, time, "slam", count)
+    discovered, corrected = landmark_evidence(codes)
+    # Schema 1 also refreshed the clock and recovery count on first sightings.
+    refresh = corrected or (legacy and discovered)
+    if refresh:
+        last_correction = float(time)
+    jump = float(np.linalg.norm(estimator.state[:2] - prior))
+    command = mission.command(
+        belief_from_filter(estimator, last_correction),
+        float(time),
+        refresh,
+        jump,
+        discovered=discovered,
+    )
+    return codes, nis, last_correction, jump, command
+
+
 def simulate_exploration(config, times, inputs, scenario, mode):
     nav, sensors = config["navigation"], simulator_sensors(config)
     world, count = World.from_config(nav["world"]), len(sensors["landmarks_xy_m"])
@@ -146,14 +175,8 @@ def simulate_exploration(config, times, inputs, scenario, mode):
             inputs["landmark_noise"],
             scenario["landmark_outage_s"],
         )
-        prior = estimator.state[:2].copy()
-        codes, nis = correct_estimator(estimator, packet, time, "slam", count)
-        fresh = bool(np.any((codes >= 1) & (codes <= 3)))
-        if fresh:
-            last_correction = float(time)
-        jump = float(np.linalg.norm(estimator.state[:2] - prior))
-        command = mission.command(
-            belief_from_filter(estimator, last_correction), float(time), fresh, jump
+        codes, nis, last_correction, jump, command = observe_and_command(
+            estimator, mission, packet, time, count, last_correction
         )
         append_snapshot(
             history, estimator, count, k, sensors["landmark_every_steps"], k == len(times) - 1
@@ -231,8 +254,10 @@ def simulate_exploration(config, times, inputs, scenario, mode):
     return log, status, mission.events, mission.decisions
 
 
-def replay_exploration(log, config, mode):
+def replay_exploration(log, config, mode, *, schema_version=2):
     """Reconstruct SLAM and mission solely from saved packets and applied commands."""
+    if schema_version not in (1, 2):
+        raise ValueError(f"Unknown exploration schema version: {schema_version}")
     estimator = new_estimator(config, config["initial_state"], "slam")
     mission, last_correction = new_mission(config, mode), 0.0
     history = empty_history()
@@ -253,14 +278,8 @@ def replay_exploration(log, config, mode):
         packet = Observation(
             None if np.isnan(speed) else speed, ids, log["landmark_observations"][k, ids]
         )
-        prior = estimator.state[:2].copy()
-        codes, nis = correct_estimator(estimator, packet, time, "slam", count)
-        fresh = bool(np.any((codes >= 1) & (codes <= 3)))
-        if fresh:
-            last_correction = float(time)
-        jump = float(np.linalg.norm(estimator.state[:2] - prior))
-        command = mission.command(
-            belief_from_filter(estimator, last_correction), float(time), fresh, jump
+        codes, nis, last_correction, jump, command = observe_and_command(
+            estimator, mission, packet, time, count, last_correction, legacy=schema_version == 1
         )
         append_snapshot(
             history,
@@ -388,7 +407,8 @@ def run_exploration(config_path, output):
     write_json(
         root / "manifest.json",
         {
-            "schema_version": 1,
+            "schema_version": 2,
+            "localization_health": "age and recovery count use packets with updated or revisited landmarks",
             "milestone": 5,
             "name": config["name"],
             "created_utc": datetime.now(timezone.utc).isoformat(),
@@ -420,7 +440,9 @@ def verify_exploration(root):
         raise ValueError("Exploration summary mismatch")
     for entry in manifest["runs"]:
         log, metadata = load_log(root / entry["log"]), read_json(root / entry["metadata"])
-        replay, events, decisions = replay_exploration(log, config, metadata["mode"])
+        replay, events, decisions = replay_exploration(
+            log, config, metadata["mode"], schema_version=manifest["schema_version"]
+        )
         for key, value in replay.items():
             if not np.array_equal(log[key], value, equal_nan=True):
                 raise ValueError(f"Exploration replay mismatch: {entry['name']}/{key}")

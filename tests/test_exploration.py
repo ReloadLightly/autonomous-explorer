@@ -8,6 +8,7 @@ import pytest
 
 from autonomous_explorer.evidence import load_log, read_json, sha256, write_json
 from autonomous_explorer.exploration_evidence import (
+    landmark_evidence,
     new_mission,
     replay_exploration,
     resolve_config,
@@ -16,6 +17,7 @@ from autonomous_explorer.exploration_evidence import (
 )
 from autonomous_explorer.mission import STATES, Belief, Mission, connect_plan
 from autonomous_explorer.planning import World, rover_radius
+from autonomous_explorer.slam_evidence import EVENT_CODES
 
 ROOT = Path(__file__).parents[1]
 
@@ -32,6 +34,11 @@ def belief(position=(1.5, 1), speed=0.0, time=0.0):
         np.empty((0, 2, 2)),
         time,
     )
+
+
+def test_skipped_only_packet_adds_neither_coverage_nor_recovery_evidence():
+    codes = np.array([0, EVENT_CODES["skipped"], EVENT_CODES["skipped"]])
+    assert landmark_evidence(codes) == (False, False)
 
 
 def test_continuous_start_connector_and_all_path_edges_are_checked():

@@ -163,9 +163,9 @@ class Mission:
             }
         )
 
-    def command(self, belief, time, fresh_observation, pose_jump_m=0.0):
+    def command(self, belief, time, localization_corrected, pose_jump_m=0.0, *, discovered=False):
         p, rover = self.policy, belief.rover
-        if fresh_observation:
+        if discovered or localization_corrected:
             self.covered |= self.visible_cells(rover[:2])
         stopped = abs(rover[2]) <= p["stopped_speed_mps"]
         bad = self.health(belief, time) if self.guarded else None
@@ -183,7 +183,7 @@ class Mission:
         if self.state == "waiting":
             self.good_observations = (
                 self.good_observations + 1
-                if fresh_observation and not bad
+                if localization_corrected and not bad
                 else (0 if bad else self.good_observations)
             )
             if time - self.bad_since >= p["localization_timeout_s"]:
