@@ -134,15 +134,72 @@ All 18 standard runs matched PR #1 on all 58 timed transitions, terminal reasons
 
 ## Mission decisions versus physical outcomes
 
-The `complete` state is a decision based on estimated home position and speed. Actual-state evaluation independently checks final distance ≤0.30 m and actual absolute stored speed ≤0.05 m/s. An aborted mission does not claim arrival. Positive numerical clearance is another separate property and can hold for a mission that deliberately aborts away from home.
+The `complete` state is a decision based on estimated home position and speed. The historical home verdict independently checks true final distance ≤0.30 m and absolute terminal stored speed ≤0.05 m/s. An aborted mission does not claim arrival. Positive numerical clearance is another separate property and can hold for a mission that deliberately aborts away from home.
 
-All six supervised nominal/temporary-outage runs meet the home audit and retain positive interval clearance. They end 0.114–0.167 m from actual home. Their actual final absolute speeds are 0.024–0.042 m/s, which meet the evaluation tolerance but are not an exact stationary parking result.
+All six supervised nominal/temporary-outage runs meet the historical stored-speed home audit and retain positive interval clearance. They end 0.114–0.167 m from actual home. Their absolute terminal stored speeds are 0.024–0.042 m/s, which meet the evaluation tolerance but are not an exact stationary parking result.
 
 All three supervised persistent-loss runs abort and retain positive clearance; final actual absolute stored speeds are below 0.004 m/s. All three unsupervised persistent-loss runs report `complete` but fail the home audit, ending 2.097–3.979 m away and violating the collision envelope. Their low stored speed does not validate their position estimate.
 
 All three unsupervised temporary-loss runs abort with no reachable plan after pose corrections; seed 41 also has an envelope violation. The other two remain clear despite incomplete missions. None of these outcomes is relabelled as successful arrival.
 
 The interval clearance audit uses actual saved states and the original enclosing-disk travel bound. It is conditioned on numerical integration endpoints and omits a formal global RK4 error enclosure. Three fixed seeds establish reproducibility of the stated experiments, not arbitrary-disturbance robustness. No true-state clearance is fed back into the mission.
+
+## Terminal ground-speed audit
+
+**Six of 18 missions reported completion, ended within 0.30 m of home and were travelling at or below 0.05 m/s immediately before the terminal decision.** They were nominal seeds 7 and 41 in both supervisor modes, and temporary-outage seeds 7 and 19 in guarded mode. Only guarded temporary-outage seed 19 met the speed limit throughout the final 0.05 s. Twelve missions reported completion. Three of those, all unguarded persistent-outage runs, ended outside the home radius. [Full-precision per-run table](../results/terminal-ground-speed/per-run.csv)
+
+![Stored speed magnitude, endpoint ground speed and last-interval peak for 18 runs, with completion, distance and the three home verdicts](figures/terminal-ground-speed.png)
+
+The plant translates at signed forward speed `v + d_forward` along its current heading. The simulator saves N actual states, N−1 applied commands and N−1 held disturbances. A terminal decision at the last state ends the run before another integration step. The final disturbance therefore applies from the penultimate state up to the terminal instant, approached from the left. All three home verdicts require a reported completion and a true terminal distance at or inside the configured radius. The speed limit is inclusive. [Plant equations](../src/autonomous_explorer/model.py) · [Simulation and evaluation](../src/autonomous_explorer/exploration_evidence.py)
+
+| Home criterion | Speed compared with the limit | Passes |
+| --- | --- | ---: |
+| Historical stored speed | Absolute value of the final stored speed. The CSV retains its sign. | 9/18 |
+| Terminal ground speed | `abs(v_end + d_forward)` under the final interval’s held disturbance | 6/18 |
+| Whole final interval | Larger of `abs(v_start + d_forward)` and `abs(v_end + d_forward)` | 1/18 |
+
+The CSV and schema 5 metrics call these verdicts `home_audit`, `home_audit_terminal_ground_speed` and `home_audit_final_interval_peak`, respectively.
+
+Holding acceleration constant makes stored speed linear in time. Adding the held forward disturbance preserves linearity, so the maximum magnitude lies at an endpoint, even if motion reverses. Yaw changes the direction of translation while preserving its magnitude. A zero-interval log has no held disturbance from which to measure ground speed. Both measurements are unavailable. The corresponding verdict is unavailable when the other gates pass, and false if completion or distance already fails. The historical stored-speed verdict is still defined. The trace supports no claim about parking after termination.
+
+Nominal seed 19 illustrates the change in both modes. Its terminal stored speed was +0.04228 m/s and the held offset was +0.01987 m/s, putting its terminal ground speed above the limit at 0.06215 m/s. In guarded temporary-outage seed 19 the offset was −0.02028 m/s, opposing the stored speed. Its endpoint and peak ground speeds were 0.00335 and 0.01220 m/s. These measurements use the archived actual states only in evaluation.
+
+### Per-run verdicts
+
+Speeds below are in m/s and distance is in metres. The stored column is signed. Verdicts use the unrounded values in the linked CSV. “None” means the run passed none of the three home criteria.
+
+| Condition | Mode | Seed | Reported complete | Home distance | Stored | Endpoint | Peak | Home criteria passed |
+| --- | --- | ---: | :---: | ---: | ---: | ---: | ---: | --- |
+| Nominal | Guarded | 7 | Yes | 0.114 | +0.04073 | 0.04626 | 0.05499 | Stored, endpoint |
+| Nominal | Guarded | 19 | Yes | 0.121 | +0.04228 | 0.06215 | 0.07111 | Stored |
+| Nominal | Guarded | 41 | Yes | 0.133 | +0.03816 | 0.04971 | 0.05866 | Stored, endpoint |
+| Nominal | Unguarded | 7 | Yes | 0.114 | +0.04073 | 0.04626 | 0.05499 | Stored, endpoint |
+| Nominal | Unguarded | 19 | Yes | 0.121 | +0.04228 | 0.06215 | 0.07111 | Stored |
+| Nominal | Unguarded | 41 | Yes | 0.133 | +0.03816 | 0.04971 | 0.05866 | Stored, endpoint |
+| Temporary outage | Guarded | 7 | Yes | 0.150 | +0.03312 | 0.04387 | 0.05194 | Stored, endpoint |
+| Temporary outage | Guarded | 19 | Yes | 0.156 | +0.02364 | 0.00335 | 0.01220 | Stored, endpoint, interval |
+| Temporary outage | Guarded | 41 | Yes | 0.167 | +0.03404 | 0.05814 | 0.06672 | Stored |
+| Temporary outage | Unguarded | 7 | No | 9.062 | +0.00575 | 0.08449 | 0.08513 | None |
+| Temporary outage | Unguarded | 19 | No | 9.086 | -0.00042 | 0.04318 | 0.04358 | None |
+| Temporary outage | Unguarded | 41 | No | 4.983 | -0.00208 | 0.01773 | 0.01816 | None |
+| Persistent outage | Guarded | 7 | No | 7.192 | -0.00151 | 0.01937 | 0.01937 | None |
+| Persistent outage | Guarded | 19 | No | 7.286 | -0.00313 | 0.00452 | 0.00452 | None |
+| Persistent outage | Guarded | 41 | No | 7.344 | -0.00347 | 0.02027 | 0.02027 | None |
+| Persistent outage | Unguarded | 7 | Yes | 2.097 | +0.02222 | 0.01766 | 0.02588 | None |
+| Persistent outage | Unguarded | 19 | Yes | 3.979 | +0.03746 | 0.01454 | 0.02311 | None |
+| Persistent outage | Unguarded | 41 | Yes | 3.112 | +0.03799 | 0.10659 | 0.11584 | None |
+
+
+### Reproduce the speed audit
+
+From the repository root with the locked environment installed, regenerate the CSV from the saved trajectories, then render the figure from that CSV.
+
+```bash
+.venv/bin/explorer explore-audit-home --results results/exploration-deadline/grid-clock/campaign > results/terminal-ground-speed/per-run.csv
+.venv/bin/python scripts/plot_terminal_ground_speed.py
+```
+
+The export verifies the archive’s SHA-256 file hashes before calculating the verdicts. The [schema 4 manifest](../results/exploration-deadline/grid-clock/campaign/manifest.json) has SHA-256 `92011fa10c89de928a0af5a64ff5baba7c3b8ecdf804ee367657bb40e89ac663`. New schema 5 exploration runs include all three verdicts in `metrics.json` and `summary.md`. Schemas 1–4 retain their original verification rules. [Figure renderer](../scripts/plot_terminal_ground_speed.py) · [Verification record](exploration-verification.md)
 
 ## Evidence and replay
 

@@ -1,6 +1,6 @@
 # Complete visual gallery
 
-All **42 figures and seven animations** from the five completed milestones are collected here. Earlier visualizations stay in this cumulative gallery as the project advances. SVG versions and the retained animation review frames are linked alongside the figures.
+All **43 figures and seven animations** from the five completed milestones are collected here. Earlier visualizations stay in this cumulative gallery as the project advances. SVG versions and the retained animation review frames are linked alongside the figures.
 
 [Current project status and reproduction commands](README.md)
 
@@ -10,7 +10,7 @@ All **42 figures and seven animations** from the five completed milestones are c
 | [02 · Obstacle-aware navigation](#milestone-02-obstacle-aware-navigation) | 11 | 2 |
 | [03 · Sensing and localization](#milestone-03-sensing-and-localization) | 6 | 1 |
 | [04 · Landmark mapping and SLAM](#milestone-04-landmark-mapping-and-slam) | 6 | 1 |
-| [05 · Decision-making and exploration](#milestone-05-decision-making-and-exploration) | 8 | 1 |
+| [05 · Decision-making and exploration](#milestone-05-decision-making-and-exploration) | 9 | 1 |
 
 ## Milestone 01: Trajectory tracking
 
@@ -271,6 +271,10 @@ All empirical figures and replay frames use saved data. Amber is the baseline wi
 ![Supervisor timelines show a 17.00 s abort during braking and the competing brake, recover and abort outcomes at tick 648, the 32.40 s deadline.](docs/figures/localization-deadline.png)
 
 **08 · Localization deadlines on the control grid.** With the speed estimate held at +0.20 m/s from 3.00 s, the supervisor aborts at 17.00 s. The second intervention starts at tick 368 (18.40 s). At tick 648 (32.40 s), the previous PR #2 revision brakes for one extra tick or resumes exploring if a stopped rover gets its third accepted correction. The repaired supervisor aborts on tick 648 in both cases. A third correction one landmark packet earlier, at tick 644, still restores exploration. [3.00 s trace](docs/data/localization-deadline-trace.csv) · [18.40 s trace](docs/data/localization-deadline-grid-trace.csv) · [Renderer](scripts/plot_localization_deadline.py).
+
+![Terminal speed checks for all 18 runs. Nine missions pass with stored speed, six at the ground-speed endpoint, and one over the full final interval.](docs/figures/terminal-ground-speed.png)
+
+**09 · Ground speed on the last recorded interval.** The forward disturbance changes the rover’s translational speed. Both nominal seed-19 runs and the guarded temporary-outage seed-41 run lose their home pass when evaluated using endpoint ground speed. Using the peak over the whole final interval removes five more passes across nominal seeds 7 and 41 in both modes and temporary-outage seed 7 in guarded mode. Only the guarded temporary-outage seed-19 run meets the completion, distance and full-interval speed criteria. [All 18 audits](results/terminal-ground-speed/per-run.csv) · [Renderer](scripts/plot_terminal_ground_speed.py).
 
 ### Animation review frames
 

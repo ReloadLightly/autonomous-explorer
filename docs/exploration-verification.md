@@ -2,6 +2,16 @@
 
 Verified on 2026-10-25 using Python 3.13.5 and NumPy 2.5.4. The [manifest](../results/exploration/manifest.json) records runtime, configuration, source hashes, and numerical input/output hashes.
 
+## Terminal ground-speed audit
+
+**Source integrity.** All 42 SHA-256 file hashes in the schema 4 campaign manifest matched. All 168 manifest-listed file checks across archived schemas 1–4 passed. The CSV reproduced byte for byte from the saved schema 4 records, and the plot reproduced from that CSV. [Source manifest](../results/exploration-deadline/grid-clock/campaign/manifest.json) · [Per-run data](../results/terminal-ground-speed/per-run.csv) · [Figure](figures/terminal-ground-speed.png)
+
+**Mission outcomes.** An independent calculation from the stored states and disturbances agreed on all 18 rows. Twelve missions reported completion and nine of those were inside the home radius. Nine passed the stored-speed home criterion, six passed the endpoint ground-speed criterion, and one passed the whole-final-interval criterion. The archived terminal reasons were 12 completions, three localization timeouts and three `no_reachable_goal` aborts. [Results and equations](exploration.md#terminal-ground-speed-audit)
+
+**Exact replay.** On Linux x86-64 with Python 3.13.5, NumPy 2.5.4 and `OPENBLAS_NUM_THREADS=1`, all four `explore-verify` commands passed, covering 72 exact mission/SLAM/control replays. No platform-dependent mismatch was observed in this environment. The saved-data speed audit requires checksum verification and the recorded plant states and intervals. It can run independently of estimator replay.
+
+All **156 tests** passed, including equality at both thresholds, forward disturbances that oppose or reinforce signed speed, reversed motion, zero completed intervals, alignment checks and a saved-archive CLI export. Ruff lint and format checks passed on `src`, `tests` and `scripts`. A separate schema 5 integration probe in both supervisor modes completed at its initial home state. Each run retained its historical stored-speed pass, serialized both unavailable ground speeds as JSON `null`, and passed verification. [Audit tests](../tests/test_terminal_home_audit.py)
+
 ## Localization deadline on the 20 Hz clock
 
 At the reviewed PR head `c024291`, two grid regressions failed. The moving rover aborted one tick late, and the stopped rover recovered on the deadline tick. The pre-deadline control passed. The final suite passed **141 tests**, including exhaustive arithmetic checks over the 160 s grid, fractional and off-grid intervals, a timestamp one representable value before the deadline, skipped ticks, and a live versus archived replay at tick 648. Ruff lint and formatting passed for `src`, `tests` and `scripts`. The documentation audit passed. All 969 samples in the paired diagnostic agree with the final implementation’s recorded outcomes for the repaired runs. [Figure and evidence](exploration.md#deadline-on-the-simulator-clock)
